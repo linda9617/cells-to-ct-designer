@@ -188,7 +188,25 @@ table.reagent-table tr.note-row td{font-size:.78rem;color:var(--muted);backgroun
 .selection-marquee{position:absolute;border:1.5px dashed #003865;background:rgba(0,56,101,0.14);pointer-events:none;z-index:999;border-radius:3px}
 .well-header{background:transparent;color:var(--muted);font-size:.65rem;font-weight:600}
 .well-header.sm{font-size:.65rem}
-.well[title]:hover::after{content:attr(title);position:absolute;left:50%;top:100%;transform:translateX(-50%);z-index:100;background:#1a2a3a;color:#fff;padding:5px 8px;border-radius:5px;font-size:.72rem;white-space:pre;pointer-events:none;width:180px;text-align:left;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+.well[title]:hover::after{display:none}
+.plate-tooltip{position:fixed;z-index:100000;background:#1a2a3a;color:#fff;padding:6px 9px;border-radius:6px;font-size:.73rem;line-height:1.45;white-space:pre-wrap;pointer-events:none;max-width:260px;box-shadow:0 6px 18px rgba(0,0,0,.32);opacity:0;transition:opacity .08s}
+.plate-tooltip.visible{opacity:1}
+@media print{
+  @page{margin:10mm}
+  body{background:#fff!important;padding:0!important}
+  header,.left-panel,.export-bar,.copyright-fixed,.plate-toolbar button,.ps-simulator,.modal-backdrop,#toast_container,.plate-tooltip{display:none!important}
+  .plate-staging-panel{max-height:none;overflow:visible}
+  .plate-staging-groups{flex-wrap:wrap}
+  .layout{display:block!important;margin:0!important;padding:0!important;max-width:none!important}
+  .right-panel{width:100%!important;display:block!important}
+  .card{box-shadow:none!important;border:none!important}
+  .card-head{background:#fff!important;border-bottom:2px solid var(--brand)!important;padding-left:0!important}
+  .card-body{padding:8px 0!important}
+  .plate-interactive-wrap{overflow:visible!important;display:block!important}
+  .plate-wrap{max-height:none!important;overflow:visible!important}
+  .protocol-section{break-inside:avoid-page;page-break-inside:avoid}
+  .well{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
 .legend{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .legend-item{display:flex;align-items:center;gap:4px;font-size:.82rem;color:var(--ink)}
 .legend-dot{width:12px;height:12px;border-radius:3px;flex-shrink:0}
@@ -258,7 +276,7 @@ details>summary{cursor:pointer;font-weight:600;color:var(--brand);padding:8px 0}
     </div>
     <div style="display:flex;gap:8px;align-items:center">
       <button type="button" class="btn-secondary btn-sm" onclick="exportConfigJSON()" style="background:rgba(255,255,255,0.18);color:#fff;border-color:rgba(255,255,255,0.35);font-size:.8rem;padding:4px 10px;cursor:pointer" title="Export full experiment configuration snapshot as JSON file">
-        <span>💾 Export Config</span>
+        <span id="config_export_label">💾 Export Config</span>
       </button>
       <button type="button" class="btn-secondary btn-sm" onclick="document.getElementById('config_file_input').click()" style="background:rgba(255,255,255,0.18);color:#fff;border-color:rgba(255,255,255,0.35);font-size:.8rem;padding:4px 10px;cursor:pointer" title="Import saved JSON configuration snapshot and restore all settings">
         <span>📂 Import Config</span>
@@ -269,6 +287,16 @@ details>summary{cursor:pointer;font-weight:600;color:var(--brand);padding:8px 0}
   </div>
 </header>
 
+<section id="restore_error" class="card" hidden style="max-width:740px;margin:32px auto;padding:24px">
+  <h2>Saved design could not be restored</h2>
+  <p id="restore_reason" class="err-box" role="alert" style="overflow-wrap:anywhere"></p>
+  <p>No default design was loaded. Import a configuration or start a new design. Export Current Settings does not recover the saved design.</p>
+  <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:16px">
+    <button class="btn-primary" onclick="document.getElementById('config_file_input').click()">Import Config</button>
+    <button class="btn-secondary" onclick="startNewDesign()">New Design</button>
+    <button class="btn-secondary" id="download_raw_snapshot" onclick="downloadRawSnapshot()">Download Original Data</button>
+  </div>
+</section>
 <div class="layout">
   <!-- ===== LEFT PANEL: STREAMLINED 4 STEPS ===== -->
   <div class="left-panel">
@@ -290,7 +318,7 @@ details>summary{cursor:pointer;font-weight:600;color:var(--brand);padding:8px 0}
           </div>
           <div class="field">
             <label>Biological Replicates (n)</label>
-            <input type="number" id="bio_rep" value="4" min="1" max="48" oninput="autoCalc(true)">
+            <input type="number" id="bio_rep" value="4" min="1" max="48" oninput="scheduleAutoCalc(true)">
           </div>
         </div>
 
@@ -321,22 +349,14 @@ details>summary{cursor:pointer;font-weight:600;color:var(--brand);padding:8px 0}
 
         <div class="field" style="margin-top:10px">
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:.78rem;font-weight:600;color:var(--muted);margin-bottom:3px">
-            <span>Upload Cell Plate Layout (Optional CSV)</span>
+            <span>Import Plate Layout CSV (Cell / PlateMap / QuantStudio)</span>
             <span style="display:flex;gap:4px">
-              <button class="btn-secondary btn-sm" type="button" onclick="downloadCellTemplate()">Download</button>
+              <button class="btn-secondary btn-sm" type="button" onclick="downloadCellTemplate()">Template</button>
               <button class="btn-secondary btn-sm" type="button" onclick="loadCellTemplate()">Test</button>
             </span>
           </div>
-          <div class="upload-zone" id="upload_zone" onclick="document.getElementById('cell_csv_input').click()">
-            <span id="upload_status">Click or drag CSV here</span>
-          </div>
-          <input type="file" id="cell_csv_input" accept=".csv,.txt" style="display:none" onchange="handleCellCSV(event)">
-          <div class="hint"><span id="upload_clear_btn" style="display:none;cursor:pointer;color:var(--err)" onclick="clearCellCSV()">× Clear</span></div>
-        </div>
-        <div class="field" style="margin-top:10px">
-          <label for="platemap_csv_input">Upload PlateMap / QS Analysis (CSV)</label>
-          <div class="upload-zone" id="platemap_upload_zone" role="button" tabindex="0">
-            <span id="platemap_upload_status">Click or drag CSV here</span>
+          <div class="upload-zone" id="platemap_upload_zone" role="button" tabindex="0" title="Accepts Cell grid CSV, multi-stage PlateMap CSV, or QuantStudio Sample Setup CSV">
+            <span id="platemap_upload_status">Click or drag CSV here (Cell / PlateMap / QS)</span>
           </div>
           <input type="file" id="platemap_csv_input" accept=".csv,.txt" style="display:none">
           <button type="button" class="btn-secondary btn-sm" id="platemap_clear" style="display:none;margin-top:5px" onclick="clearImportedPlateMap()">Clear imported layout</button>
@@ -450,11 +470,11 @@ details>summary{cursor:pointer;font-weight:600;color:var(--brand);padding:8px 0}
           <div class="advanced-content">
             <div class="field">
               <label>Dead Volume Compensation (%) <span class="helper-bubble" title="Global overage multiplier for Lysis, RT, and qPCR prep (default 50%).">?</span></label>
-              <input type="number" id="dead_vol" value="50" min="0" oninput="autoCalc(false)" style="max-width:140px">
+              <input type="number" id="dead_vol" value="50" min="0" oninput="_prepNOverride={};scheduleAutoCalc(false)" style="max-width:140px">
             </div>
             <div class="field-row">
-              <div class="field"><label>Fwd Primer Vol (µL)</label><input type="number" id="fwd_primer_vol" value="0.25" min="0" step="0.05" oninput="autoCalc(false)"></div>
-              <div class="field"><label>Rev Primer Vol (µL)</label><input type="number" id="rev_primer_vol" value="0.25" min="0" step="0.05" oninput="autoCalc(false)"></div>
+              <div class="field"><label>Fwd Primer Vol (µL)</label><input type="number" id="fwd_primer_vol" value="0.25" min="0" step="0.05" oninput="scheduleAutoCalc(false)"></div>
+              <div class="field"><label>Rev Primer Vol (µL)</label><input type="number" id="rev_primer_vol" value="0.25" min="0" step="0.05" oninput="scheduleAutoCalc(false)"></div>
             </div>
             <div class="field" style="margin-top:10px">
               <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
@@ -500,9 +520,9 @@ details>summary{cursor:pointer;font-weight:600;color:var(--brand);padding:8px 0}
         <div class="field-row" style="margin-top:6px">
           <div class="field">
             <label>Tech Replicates (n)</label>
-            <input type="number" id="tech_rep" value="1" min="1" max="4" oninput="this._userEdited=true;autoCalc(true)">
+            <input type="number" id="tech_rep" value="1" min="1" max="4" oninput="this._userEdited=true;scheduleAutoCalc(true)">
           </div>
-          <div class="field"><label>Optimization</label><select id="planner_preference" onchange="autoCalc(true)"><option value="operations">Fewer transfers</option><option value="plates">Fewer qPCR plates</option></select></div>
+          <div class="field"><label>Optimization</label><select id="planner_preference" onchange="autoCalc(true)" title="Aligned columns: with Automatic qPCR direction, align reference, sample and matching siNTC blocks when they fit. Otherwise use the standard layout."><option value="aligned">Aligned columns</option><option value="operations">Fewer transfers</option><option value="plates">Fewer qPCR plates</option></select></div>
         </div>
         <div class="field-row" style="margin-top:8px">
           <div class="field"><label>Assay Coverage</label><select id="planner_coverage" onchange="changeAssayCoverage(this)"><option value="specific">Own targets + reference</option><option value="all">All targets + reference</option></select></div>
@@ -512,24 +532,24 @@ details>summary{cursor:pointer;font-weight:600;color:var(--brand);padding:8px 0}
           <div class="advanced-content">
             <div class="section-title">Pipettes & Directions</div>
             <div class="field-row">
-              <div class="field"><label>Cell → RT Pipette <span class="helper-bubble" id="rt_transfer_helper" title="Pipette spacing and channel count constrain the source and destination wells.">?</span></label><select id="cell_pipette" onchange="autoCalc(true)"><option value="fixed9">12-channel, fixed 9 mm</option><option value="adjustable">Adjustable 4.5 / 9 mm</option><option value="single">Single channel</option></select></div>
-              <div class="field"><label>RT → qPCR Pipette</label><select id="qpcr_pipette" onchange="autoCalc(true)"><option value="fixed9">12-channel, fixed 9 mm</option><option value="adjustable">Adjustable 4.5 / 9 mm</option><option value="single">Single channel</option></select></div>
+              <div class="field"><label>Cell → RT Pipette <span class="helper-bubble" id="rt_transfer_helper" title="Pipette spacing and channel count constrain the source and destination wells.">?</span></label><select id="cell_pipette" onchange="autoCalc(true)"><option value="fixed9">12-channel, fixed 9 mm</option><option value="adjustable" selected>Adjustable 4.5 / 9 mm</option><option value="single">Single channel</option></select></div>
+              <div class="field"><label>RT → qPCR Pipette</label><select id="qpcr_pipette" onchange="autoCalc(true)"><option value="fixed9">12-channel, fixed 9 mm</option><option value="adjustable" selected>Adjustable 4.5 / 9 mm</option><option value="single">Single channel</option></select></div>
             </div>
             <div class="field-row" style="margin-top:8px">
-              <div class="field"><label>Available Channels</label><input id="planner_channels" type="number" min="1" max="12" value="12" oninput="autoCalc(true)"></div>
-              <div class="field"><label>RT Direction</label><select id="planner_rt_axis" onchange="autoCalc(true)"><option value="auto">Automatic</option><option value="vertical">Vertical (B2, D2, F2)</option><option value="horizontal">Horizontal (B2, B4, B6)</option></select></div>
-              <div class="field"><label>qPCR Direction</label><select id="planner_qpcr_axis" onchange="autoCalc(true)"><option value="auto">Automatic</option><option value="vertical">Vertical (B2, D2, F2)</option><option value="horizontal">Horizontal (B2, B4, B6)</option></select></div>
-            </div>
-            <div class="section-title" style="margin-top:14px">Starting Wells</div>
-            <div class="field"><label>Cell Sample Grouping</label><select id="planner_cell_orientation" onchange="autoCalc(true)"><option value="columns">One group per column; replicates down rows</option><option value="rows">One group per row; replicates across columns</option></select></div>
-            <div class="field-row">
-              <div class="field"><label>Cell</label><input type="text" id="cell_start_well" value="0" maxlength="3" placeholder="0 = center" style="text-transform:uppercase" oninput="this._userEdited384=true;state.cellStartWell=this.value.toUpperCase();autoCalc(true)"></div>
-              <div class="field"><label>RT</label><input type="text" id="rt_start_well" value="B2" maxlength="3" placeholder="B2" style="text-transform:uppercase" oninput="state.rtStartWell=this.value.toUpperCase();autoCalc(true)"></div>
-              <div class="field"><label>qPCR</label><input type="text" id="qpcr_start_well" value="B2" maxlength="3" placeholder="B2" style="text-transform:uppercase" oninput="state.qpcrStartWell=this.value.toUpperCase();autoCalc(true)"></div>
-            </div>
+          <div class="field"><label>Available Channels</label><input id="planner_channels" type="number" min="1" max="12" value="12" oninput="scheduleAutoCalc(true)"></div>
+          <div class="field"><label>RT Direction</label><select id="planner_rt_axis" onchange="autoCalc(true)"><option value="auto">Automatic</option><option value="vertical">Vertical (B2, D2, F2)</option><option value="horizontal">Horizontal (B2, B4, B6)</option></select></div>
+          <div class="field"><label>qPCR Direction</label><select id="planner_qpcr_axis" onchange="autoCalc(true)"><option value="auto">Automatic</option><option value="vertical">Vertical (B2, D2, F2)</option><option value="horizontal">Horizontal (B2, B4, B6)</option></select></div>
+        </div>
+        <div class="section-title" style="margin-top:14px">Starting Wells</div>
+        <div class="field"><label>Cell Sample Grouping</label><select id="planner_cell_orientation" onchange="autoCalc(true)"><option value="columns">One group per column; replicates down rows</option><option value="rows">One group per row; replicates across columns</option></select></div>
+        <div class="field-row">
+          <div class="field"><label>Cell</label><input type="text" id="cell_start_well" value="0" maxlength="3" placeholder="0 = center" style="text-transform:uppercase" oninput="state.cellStartWell=this.value.toUpperCase();scheduleAutoCalc(true)"></div>
+          <div class="field"><label>RT</label><input type="text" id="rt_start_well" value="B2" maxlength="3" placeholder="B2" style="text-transform:uppercase" oninput="state.rtStartWell=this.value.toUpperCase();scheduleAutoCalc(true)"></div>
+          <div class="field"><label>qPCR</label><input type="text" id="qpcr_start_well" value="B2" maxlength="3" placeholder="B2" style="text-transform:uppercase" oninput="state.qpcrStartWell=this.value.toUpperCase();scheduleAutoCalc(true)"></div>
+        </div>
             <div class="section-title" style="margin-top:14px">siNTC & Source Residuals</div>
             <div class="field"><label>siNTC Placement</label><select id="planner_controls" onchange="autoCalc(true)"><option value="central">Centralized; same plate preferred</option><option value="per-plate">On each treatment plate</option></select></div>
-            <div class="field"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="planner_extra_rt" onchange="autoCalc(true)" style="width:16px;height:16px;accent-color:var(--brand)">Additional 1× siNTC RT (separate wells, same lysate)</label></div>
+            <div class="field"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="planner_extra_rt" onchange="autoCalc(true)" style="width:16px;height:16px;accent-color:var(--brand)">Additional 1× siNTC RT (separate wells, same lysate)</label><small>Splits transfers evenly between the two RT wells for each siNTC replicate. Remaining volume is checked per well.</small></div>
             <div class="field-row">
               <div class="field"><label>RT Residual / Well (µL)</label><input id="planner_rt_residual" type="number" min="0" step="0.5" value="0" oninput="autoCalc(false)"></div>
               <div class="field"><label>Lysate Residual / Well (µL)</label><input id="planner_lysis_residual" type="number" min="0" step="0.5" value="0" oninput="autoCalc(false)"></div>
@@ -552,8 +572,11 @@ details>summary{cursor:pointer;font-weight:600;color:var(--brand);padding:8px 0}
 
     <div id="output_placeholder" class="card" style="padding:36px;text-align:center;color:var(--muted)">
       
-      <div style="font-weight:700;font-size:1.1rem;margin-bottom:6px;color:var(--brand)">Ready to Plan Your Experiment</div>
-      <div style="font-size:.85rem">Click "Design Experiment" to generate reagent protocols and plate maps.</div>
+      <div id="ready_notice">
+        <div style="font-weight:700;font-size:1.1rem;margin-bottom:6px;color:var(--brand)">Ready to Plan Your Experiment</div>
+        <div style="font-size:.85rem">Click "Design Experiment" to generate reagent protocols and plate maps.</div>
+      </div>
+      <p id="settings_only_notice" class="warn-box" role="status" style="display:none">Settings loaded, but no layout was generated. Check the errors in the settings panel.</p>
     </div>
 
     <div id="output_main" style="display:none">
@@ -562,6 +585,7 @@ details>summary{cursor:pointer;font-weight:600;color:var(--brand);padding:8px 0}
         <div class="card-head"><span>qPCR Design Summary & Protocols</span></div>
         <div class="card-body">
           <div id="platemap_validation" class="design-validation" role="status" aria-live="polite" hidden></div>
+          <p style="font-size:.8rem;color:var(--muted)">Lock keeps matching wells in place when settings change. Removed wells disappear; additions go to Unplaced. Unlock to move them. Editing another plate applies the current draft. Changes that leave the layout unchanged keep Undo and Reset available. CSV saves placed wells only; Design HTML and Config also save unplaced wells.</p>
           <div id="reagent_table_wrap"></div>
         </div>
       </div>
@@ -569,7 +593,8 @@ details>summary{cursor:pointer;font-weight:600;color:var(--brand);padding:8px 0}
       <div class="export-bar" style="margin:10px 0 30px;flex-wrap:wrap">
         <button class="btn-primary" onclick="printPDF()">Export PDF</button>
         <button class="btn-secondary" onclick="downloadPlateMapCSV()" style="font-size:.82rem">Download PlateMap.csv</button>
-        <button class="btn-secondary" onclick="downloadQpcrAnalysisCSV()" style="font-size:.82rem" title="QuantStudio sample setup and analysis identifiers for the selected plate">Download QS Analysis.csv</button>
+        <button class="btn-secondary" onclick="downloadQpcrAnalysisCSV()" style="font-size:.82rem" title="QuantStudio sample setup and analysis identifiers for each qPCR plate">Download QS Analysis.csv</button>
+        <button class="btn-secondary" onclick="downloadDesignHTML()" style="font-size:.82rem" title="Save a self-contained HTML snapshot containing this experiment design for viewing or re-editing later">Download Design.html</button>
       </div>
 
       <div id="pipetting_simulator" style="padding:0 16px"></div>
@@ -1618,7 +1643,23 @@ function createLayoutPlanner(){
       if(options.rtFormat !== 384) return buildRT(samples,groups,options,axis,'legacy');
       const compact = buildRT(samples,groups,options,axis,'compact');
       if(options.spacing === 'compact') return compact;
-      for(const mode of ['dispersed','no-row-gap']){
+      const cellEquip = profile(options.cellPipette, options.channels);
+      const qpcrEquip = profile(options.qpcrPipette, options.channels);
+      const cellIs45 = dimensions[options.cellFormat].pitch === 4.5 && (cellEquip.adjustable || cellEquip.single);
+      const qpcrIs45 = dimensions[options.qpcrFormat].pitch === 4.5 && (qpcrEquip.adjustable || qpcrEquip.single);
+      if(cellIs45 && qpcrIs45){
+        try {
+          const mirror = buildRT(samples,groups,options,axis,'cell-copy');
+          if(mirror && mirror.plates.length <= compact.plates.length) return mirror;
+        } catch(error){
+          if(!/RT vector cannot fit/.test(error.message)) throw error;
+        }
+        return compact;
+      }
+      const modes = !cellIs45 && qpcrIs45
+        ? ['no-row-gap','dispersed']
+        : ['dispersed','no-row-gap'];
+      for(const mode of modes){
         try {
           const candidate = buildRT(samples,groups,options,axis,mode);
           if(candidate.plates.length <= compact.plates.length) return candidate;
@@ -1628,19 +1669,61 @@ function createLayoutPlanner(){
       }
       return compact;
     }
+    if(spacingMode === 'cell-copy'){
+      const origin = start(options.rtStart, options.rtFormat);
+      const rtPlate = plate(options.rtFormat, 'rt_1', 'RT');
+      const cellItems = [...samples].sort((a,b) => a.wellRef.row - b.wellRef.row || a.wellRef.col - b.wellRef.col);
+      if(!cellItems.length) return null;
+      const minR = Math.min(...cellItems.map(s => s.wellRef.row));
+      const minC = Math.min(...cellItems.map(s => s.wellRef.col));
+      const maxR = Math.max(...cellItems.map(s => s.wellRef.row));
+      const maxC = Math.max(...cellItems.map(s => s.wellRef.col));
+      const spanR = maxR - minR + 1, spanC = maxC - minC + 1;
+      if(origin.row + spanR > rtPlate.rows - 1 || origin.col + spanC > rtPlate.cols - 1) return null;
+      const reactions = [];
+      const orders = new Map();
+      groups.forEach(group => orders.set(group.id, samples.filter(s => s.groupId === group.id).map(s => s.id)));
+      cellItems.forEach(sample => {
+        const destRow = origin.row + (sample.wellRef.row - minR);
+        const destCol = origin.col + (sample.wellRef.col - minC);
+        const reaction = { id:`${sample.id}:rt:0`, sampleId:sample.id, groupId:sample.groupId, name:sample.name, bioIndex:sample.bioIndex, aliquotIndex:0, regionId:'rt_region_cell_copy', sourceRef:sample.wellRef };
+        place(rtPlate, {row:destRow, col:destCol}, reaction);
+        reactions.push(reaction);
+      });
+      if(options.extraControlRT){
+        let colCursor = origin.col + spanC + 1 < rtPlate.cols - 1 ? origin.col + spanC + 1 : origin.col;
+        let rowCursor = origin.col + spanC + 1 < rtPlate.cols - 1 ? origin.row : origin.row + spanR + 1;
+        groups.filter(g => g.isNTC).forEach(group => {
+          samples.filter(s => s.groupId === group.id).forEach(sample => {
+            while(rowCursor < rtPlate.rows - 1 && rtPlate.wells[rowCursor][colCursor]){
+              rowCursor++;
+              if(rowCursor >= rtPlate.rows - 1){ rowCursor = origin.row; colCursor++; }
+            }
+            if(colCursor >= rtPlate.cols - 1 || rowCursor >= rtPlate.rows - 1) fail('RT vector cannot fit the selected starting well and direction.');
+            const reaction = { id:`${sample.id}:rt:1`, sampleId:sample.id, groupId:sample.groupId, name:sample.name, bioIndex:sample.bioIndex, aliquotIndex:1, regionId:'rt_region_extra_ntc', sourceRef:sample.wellRef };
+            place(rtPlate, {row:rowCursor, col:colCursor}, reaction);
+            reactions.push(reaction);
+          });
+        });
+      }
+      rtPlate.rtSpacingMode = 'cell-copy';
+      rtPlate.rtSpacingRank = 2;
+      rtPlate.layoutSpacing = 'compact';
+      return { plates:[rtPlate], reactions, orders, axis };
+    }
     const structured = spacingMode !== 'legacy';
     const rowStep = spacingMode === 'dispersed' ? 2 : 1;
     const colStep = ['dispersed','no-row-gap'].includes(spacingMode) ? 2 : 1;
     const alongStep = axis === 'vertical' ? rowStep : colStep;
     const laneStep = axis === 'vertical' ? colStep : rowStep;
-    const bySource = options.rtOrganization === 'source' && spacingMode !== 'compact';
+    const byRow = options.rtOrganization === 'source' && spacingMode !== 'compact';
     const equipment = profile(options.cellPipette, options.channels);
     const downstream = profile(options.qpcrPipette, options.channels);
     const origin = start(options.rtStart, options.rtFormat);
     const plates = [plate(options.rtFormat, 'rt_1', 'RT')];
     const reactions = [], orders = new Map();
     groups.forEach(group => orders.set(group.id, samples.filter(sample => sample.groupId === group.id).map(sample => sample.id)));
-    const units = bySource
+    const units = byRow
       ? [...new Set(samples.map(sample => sample.wellRef.row))].map(row => ({members:samples.filter(sample => sample.wellRef.row === row).sort((left,right) => left.wellRef.col - right.wellRef.col), aliquotIndex:0}))
       : groups.map(group => ({members:samples.filter(sample => sample.groupId === group.id), aliquotIndex:0}));
     if(options.extraControlRT) groups.filter(group => group.isNTC).forEach(group => units.push({members:samples.filter(sample => sample.groupId === group.id), aliquotIndex:1}));
@@ -1649,12 +1732,12 @@ function createLayoutPlanner(){
       const order = rtOrder(members, options.rtFormat, axis, axis === 'vertical' ? origin.row : origin.col, downstream);
       if(structured) order.step = alongStep;
       if(options.rtSampleOrder === 'natural'){order.samples = [...members]; order.reordered = false;}
-      else if(alongStep === 2 && bySource && !equipment.adjustable && !equipment.single && dimensions[options.cellFormat].pitch === 4.5){
+      else if(alongStep === 2 && byRow && !equipment.adjustable && !equipment.single && dimensions[options.cellFormat].pitch === 4.5){
         const parity = members[0].wellRef.col % 2;
         order.samples = [...members.filter(sample => sample.wellRef.col % 2 === parity),...members.filter(sample => sample.wellRef.col % 2 !== parity)];
         order.reordered = true;
       }
-      if(!bySource) orders.set(members[0].groupId, order.samples.map(sample => sample.id));
+      if(!byRow) orders.set(members[0].groupId, order.samples.map(sample => sample.id));
       {
         const aliquotIndex = unit.aliquotIndex;
         const chunkSize = Math.max(1, Math.min(equipment.channels, order.step === 2 ? trackCapacity(options.rtFormat, axis, axis === 'vertical' ? origin.row : origin.col, 9, equipment.channels) : (axis === 'vertical' ? dimensions[options.rtFormat].rows : dimensions[options.rtFormat].cols) - 2));
@@ -1679,6 +1762,38 @@ function createLayoutPlanner(){
       if(spacingMode !== 'dispersed') target.layoutSpacing = spacingMode === 'compact' ? 'compact' : 'column-separated';
     });
     return { plates:arranged, reactions, orders, axis };
+  }
+  function alignedSampleColumns(target, reactions, groups, origin){
+    const controls = groups.filter(group => group.isNTC);
+    const samples = groups.filter(group => !group.isNTC);
+    if(controls.length !== 1 || !samples.length || samples.some(group => group.boxId !== controls[0].boxId)) return null;
+    const columns = [controls[0],...samples];
+    const height = reactions.filter(item => item.isRef && item.isNTC).length;
+    if(!height || origin.row + 3 * height + 2 > target.rows - 1 || origin.col + columns.length > target.cols - 1) return null;
+
+    const byReplicate = items => items.sort((a,b) => a.bioIndex - b.bioIndex);
+    const complete = items => items.length === height && items.every((item,index) => item.bioIndex === index + 1 && item.assayId === items[0].assayId);
+    const references = columns.map(group => byReplicate(reactions.filter(item => item.isRef && item.groupId === group.id)));
+    const targets = samples.map(group => byReplicate(reactions.filter(item => !item.isRef && item.groupId === group.id)));
+    if(!references.every(complete) || !targets.every(complete)) return null;
+    const assayIds = targets.map(items => items[0].assayId);
+    if(new Set(assayIds).size !== samples.length) return null;
+    const matched = assayIds.map(id => byReplicate(reactions.filter(item => item.isNTC && !item.isRef && item.assayId === id)));
+    if(!matched.every(complete) || reactions.length !== height * (columns.length + 2 * samples.length)) return null;
+
+    const arranged = {...target,wells:target.wells.map(row => row.map(() => null)),layoutCopy:'sample-array',
+      sampleArrayMode:'aligned-columns',layoutSpacing:'separated',regionGap:{row:1,col:0}};
+    // The control occupies the first reference column only. Keep that column empty below.
+    const blocks = [references,targets,matched];
+    blocks.forEach((block,index) => {
+      const role = ['reference','main','completion'][index];
+      const top = origin.row + index * (height + 1);
+      const left = origin.col + (index === 0 ? 0 : 1);
+      block.forEach((items,c) => items.forEach((item,r) => {
+        place(arranged,{row:top+r,col:left+c},{...item,operationRole:role,operationBlockId:`${target.id}:${role}`});
+      }));
+    });
+    return arranged;
   }
   function packSampleArrays(target, reactions, groups, assays, rt, options, axis, includeControls){
     const origin = start(options.qpcrStart,options.qpcrFormat);
@@ -1866,6 +1981,11 @@ function createLayoutPlanner(){
     if(options.qpcrPacking === '_base') return outputs;
     const repackedOutputs = outputs.map(target => {
       const reactions = target.wells.flat().filter(Boolean);
+      if(options.preference === 'aligned' && options.qpcrPacking === 'sample-array' && !options.qpcrStrategy && options.qpcrAxis === 'auto' &&
+         options.coverage === 'specific' && options.spacing !== 'compact' && options.techRep === 1 && outputs.length === 1){
+        const aligned = alignedSampleColumns(target,reactions,groups,origin);
+        if(aligned) return aligned;
+      }
       if(options.qpcrPacking==='sample-array' || options.qpcrPacking==='sample-array-controls'){
         return packSampleArrays(target,reactions,groups,assays,rt,options,axis,options.qpcrPacking==='sample-array') || {...target,layoutCopy:'fallback',copyFallbackReason:'The sample-array blocks and remaining controls cannot fit the existing protected plate.'};
       }
@@ -1879,8 +1999,26 @@ function createLayoutPlanner(){
           const acrossValues = [...new Set(entries.map(entry => axis === 'horizontal' ? entry.source.row : entry.source.col))].sort((first,second) => first - second);
           const mapped = entries.map(entry => ({reaction:entry.reaction,row:axis === 'horizontal' ? acrossValues.indexOf(entry.source.row) : (entry.source.row - top) * scale,col:axis === 'vertical' ? acrossValues.indexOf(entry.source.col) : (entry.source.col - left) * scale}));
           if(mapped.some(entry => !Number.isInteger(entry.row) || !Number.isInteger(entry.col))) return {...target,layoutCopy:'fallback',copyFallbackReason:'The source well spacing cannot be copied to the selected target format with this pipette.'};
-          blocks.push({entries:mapped,height:Math.max(...mapped.map(entry => entry.row)) + 1,width:Math.max(...mapped.map(entry => entry.col)) + 1});
+          const relRows = [...new Set(mapped.map(entry => entry.row))].sort((a,b) => a - b);
+          const relCols = [...new Set(mapped.map(entry => entry.col))].sort((a,b) => a - b);
+          const compressRow = equipment.adjustable && axis !== 'vertical';
+          const compressCol = equipment.adjustable && axis !== 'horizontal';
+          const compactMapped = mapped.map(entry => ({
+            reaction: entry.reaction,
+            row: compressRow ? relRows.indexOf(entry.row) : entry.row,
+            col: compressCol ? relCols.indexOf(entry.col) : entry.col
+          }));
+          blocks.push({entries:compactMapped,height:Math.max(...compactMapped.map(entry => entry.row)) + 1,width:Math.max(...compactMapped.map(entry => entry.col)) + 1});
         }
+        const expectedStep = equipment.adjustable || equipment.single ? 1 : 9 / dims.pitch;
+        const sparseBlock = options.qpcrPacking === 'block-copy' && !options.qpcrStrategy && blocks.some(block => {
+          const occupiedAlong = axis === 'horizontal'
+            ? new Set(block.entries.map(e => e.col)).size
+            : new Set(block.entries.map(e => e.row)).size;
+          const spanAlong = axis === 'horizontal' ? block.width : block.height;
+          return occupiedAlong >= 2 && spanAlong > (occupiedAlong - 1) * expectedStep + 1 + expectedStep && block.entries.length * 2 <= block.height * block.width;
+        });
+        if(sparseBlock) return {...target,layoutCopy:'fallback',copyFallbackReason:'Target blocks leave wide internal gaps across unselected groups; compact assay-aligned blocks are preferred.'};
         for(const gap of options.spacing === 'compact' ? [{row:0,col:0}] : [{row:1,col:1},{row:1,col:0},{row:0,col:0}]){
           const placements = [];
           let cursorRow = origin.row, cursorCol = origin.col, shelfHeight = 0;
@@ -2073,28 +2211,41 @@ function createLayoutPlanner(){
   }
   function budget(plan, options){
     const diagnostics = [];
+    const report = (type, subject, location, message, sampleId) => {
+      diagnostics.push({type,subject,location,message,sampleId,text:`${subject} ${location}: ${message}`});
+    };
     const lossMargin = 5;
     const remaining = new Map(plan.rtReactions.map(reaction => [reaction.id, options.rtVol - options.rtResidual]));
+    const sourcesBySample = new Map();
     const lysateNeed = new Map();
     plan.rtReactions.forEach(reaction => {
+      if(!sourcesBySample.has(reaction.sampleId)) sourcesBySample.set(reaction.sampleId,[]);
+      sourcesBySample.get(reaction.sampleId).push(reaction);
       if(!reaction.sourceRef){
-        if(!diagnostics.some(entry => entry.sampleId === reaction.sampleId)) diagnostics.push({type:'err', sampleId:reaction.sampleId, text:`${reaction.name} biological sample ${reaction.bioIndex}: Cell source well is staged on the right. Drag it back onto the Cell plate.`});
+        if(!diagnostics.some(entry => entry.sampleId === reaction.sampleId)) report('err',`${reaction.name} BioRep`,reaction.bioIndex,'Cell source well is staged on the right. Drag it back onto the Cell plate.',reaction.sampleId);
         return;
       }
       lysateNeed.set(reaction.sampleId, (lysateNeed.get(reaction.sampleId) || 0) + options.lysateVol);
     });
     lysateNeed.forEach((need, sampleId) => {
-      if(need + options.lysisResidual > options.lysisVol) diagnostics.push({type:'err', text:`${sampleId}: lysate requires ${need + options.lysisResidual} µL including residual, but only ${options.lysisVol} µL is available.`});
-      else if(options.lysisVol - need <= lossMargin + 1e-8) diagnostics.push({type:'warn', text:`${sampleId}: lysate source has only ${options.lysisVol - need} µL remaining (${options.lysisVol} µL initial, ${need} µL planned transfers). Liquid may be insufficient after estimated 2-4 µL tip/evaporation losses; retain more than ${lossMargin} µL for safety.`});
+      const sample = sourcesBySample.get(sampleId)[0];
+      if(need + options.lysisResidual > options.lysisVol) report('err',`${sample.name} BioRep`,sample.bioIndex,`lysate requires ${need + options.lysisResidual} µL including residual, but only ${options.lysisVol} µL is available.`);
+      else if(options.lysisVol - need <= lossMargin + 1e-8) report('warn',`${sample.name} BioRep`,sample.bioIndex,`lysate source has only ${options.lysisVol - need} µL remaining (${options.lysisVol} µL initial, ${need} µL planned transfers). Liquid may be insufficient after estimated 2-4 µL tip/evaporation losses; retain more than ${lossMargin} µL for safety.`);
     });
     plan.qpcrReactions.forEach(reaction => {
-      const candidates = plan.rtReactions.filter(source => source.sampleId === reaction.sampleId);
-      const source = candidates.find(entry => remaining.get(entry.id) >= options.tmplVol);
+      const candidates = sourcesBySample.get(reaction.sampleId) || [];
+      let source = null;
+      for(const candidate of candidates){
+        const available = remaining.get(candidate.id);
+        if(available < options.tmplVol) continue;
+        if(!source || available > remaining.get(source.id)) source = candidate;
+        if(!options.extraControlRT || !reaction.isNTC) break;
+      }
       if(!source){
         reaction.sourceId = null;
         reaction.sourceRef = null;
         const sample = (plan.allSamples || plan.samples).find(entry => entry.id === reaction.sampleId) || {id:reaction.sampleId, name:reaction.name, bioIndex:reaction.bioIndex, isNTC:reaction.isNTC};
-        if(!diagnostics.some(entry => entry.sampleId === sample.id)) diagnostics.push({ type:'err', sampleId:sample.id, text:`${sample.name} biological sample ${sample.bioIndex}: insufficient RT product. ${sample.isNTC && !options.extraControlRT ? 'Enable the additional siNTC RT option, if lysate is available.' : 'Reduce template demand or provide additional validated source volume.'}` });
+        if(!diagnostics.some(entry => entry.sampleId === sample.id)) report('err',`${sample.name} BioRep`,sample.bioIndex,`insufficient RT product. ${sample.isNTC && !options.extraControlRT ? 'Enable the additional siNTC RT option, if lysate is available.' : 'Reduce template demand or provide additional validated source volume.'}`,sample.id);
         return;
       }
       reaction.sourceId = source.id;
@@ -2103,7 +2254,7 @@ function createLayoutPlanner(){
     });
     plan.rtReactions.forEach(source => {
       const volume = remaining.get(source.id) + options.rtResidual;
-      if(volume < options.rtVol && volume <= lossMargin + 1e-8) diagnostics.push({type:'warn', text:`${source.wellRef.plateId}:${source.wellRef.well}: RT source has only ${volume} µL remaining (${options.rtVol} µL initial, ${options.rtVol - volume} µL planned transfers). Liquid may be insufficient after estimated 2-4 µL tip/evaporation losses; retain more than ${lossMargin} µL for safety.`});
+      if(volume < options.rtVol && volume <= lossMargin + 1e-8) report('warn',source.wellRef.plateId,source.wellRef.well,`RT source has only ${volume} µL remaining (${options.rtVol} µL initial, ${options.rtVol - volume} µL planned transfers). Liquid may be insufficient after estimated 2-4 µL tip/evaporation losses; retain more than ${lossMargin} µL for safety.`);
     });
     return diagnostics;
   }
@@ -2148,20 +2299,21 @@ function createLayoutPlanner(){
     const qpcrScheduleCache = new Map();
     const cellProfile = profile(options.cellPipette, options.channels);
     const qpcrProfile = profile(options.qpcrPipette, options.channels);
+    for(const rtSpacing of fixedSources ? [fixedSources.rtSpacing || null] : options.spacing ? [options.spacing] : [null, 'compact']){
     for(const rtSampleOrder of fixedSources ? [fixedSources.rtSampleOrder || 'natural'] : ['natural','odd-even']){
     for(const qpcrPacking of options.qpcrStrategy ? [options.qpcrStrategy] : ['sample-array','sample-array-controls','block-copy','dense','source-tracks']){
     for(const rtOrganization of fixedSources ? [fixedSources.rtOrganization || 'fixed'] : ['group','source']){
     for(const rtAxis of fixedSources ? [fixedSources.rtAxis] : options.rtAxis === 'auto' ? ['vertical','horizontal'] : [options.rtAxis]){
       for(const qpcrAxis of options.qpcrAxis === 'auto' ? ['vertical','horizontal'] : [options.qpcrAxis]){
         try {
-          const rtKey = `${rtSampleOrder}|${rtOrganization}|${rtAxis}`;
+          const rtKey = `${rtSpacing || 'auto'}|${rtSampleOrder}|${rtOrganization}|${rtAxis}`;
           let cachedRT = rtCache.get(rtKey);
           if(cachedRT?.error) throw new Error(cachedRT.error);
           if(!cachedRT){
             try {
               const builtRT = fixedSources
                 ? {...JSON.parse(JSON.stringify({plates:fixedSources.rtPlates,reactions:fixedSources.rtReactions})),axis:rtAxis,orders:new Map(groups.map(group => [group.id,samples.filter(sample => sample.groupId === group.id).sort((left,right) => left.bioIndex - right.bioIndex).map(sample => sample.id)]))}
-                : buildRT(samples, groups, {...options, rtOrganization,rtSampleOrder}, rtAxis);
+                : buildRT(samples, groups, {...options, spacing:rtSpacing || options.spacing, rtOrganization,rtSampleOrder}, rtAxis);
               const cellPairs = builtRT.reactions.map(reaction => ({ reactionId:reaction.id, source:reaction.sourceRef, destination:reaction.wellRef }));
               const cellTransfers = schedule(cellPairs, [cellPlate], builtRT.plates, cellProfile, options.lysateVol, 'Cell to RT');
               cachedRT = { rt:builtRT, cellTransfers };
@@ -2216,10 +2368,18 @@ function createLayoutPlanner(){
     }
     }
     }
+    }
     if(!candidates.length) fail(failures[0] || 'No feasible layout.');
-    candidates.sort((left, right) => left.diagnostics.length - right.diagnostics.length || left.cost.rtPlates - right.cost.rtPlates || left.cost.rtSpacing - right.cost.rtSpacing || left.cost.blockChanges - right.cost.blockChanges || left.cost.cellRotations - right.cost.cellRotations || left.cost.readingAxisChanges - right.cost.readingAxisChanges || (options.preference === 'plates' ? left.cost.plates-right.cost.plates : 0) || left.cost.templateBatches-right.cost.templateBatches || left.cost.remainingBatches-right.cost.remainingBatches || left.cost.setupChanges-right.cost.setupChanges || left.cost.aspirations-right.cost.aspirations || left.cost.plates-right.cost.plates);
+    const cellSupports45 = dimensions[options.cellFormat].pitch === 4.5 && (cellProfile.adjustable || cellProfile.single);
+    const qpcrSupports45 = dimensions[options.qpcrFormat].pitch === 4.5 && (qpcrProfile.adjustable || qpcrProfile.single);
+    const preferCompactRT = cellSupports45 && qpcrSupports45;
+    const isCellCopy = c => c.rtPlates.some(p => p.rtSpacingMode === 'cell-copy') ? 1 : 0;
+    const aligned = candidate => candidate.qpcrPlates[0].sampleArrayMode === 'aligned-columns' ? 1 : 0;
+    candidates.sort((left, right) => left.diagnostics.length - right.diagnostics.length || left.cost.rtPlates - right.cost.rtPlates || aligned(right) - aligned(left) || (preferCompactRT ? 0 : left.cost.rtSpacing - right.cost.rtSpacing) || left.cost.blockChanges - right.cost.blockChanges || left.cost.cellRotations - right.cost.cellRotations || left.cost.readingAxisChanges - right.cost.readingAxisChanges || (options.preference === 'plates' ? left.cost.plates-right.cost.plates : 0) || (preferCompactRT && options.preference !== 'plates' ? isCellCopy(right) - isCellCopy(left) : 0) || left.cost.templateBatches-right.cost.templateBatches || left.cost.remainingBatches-right.cost.remainingBatches || left.cost.setupChanges-right.cost.setupChanges || left.cost.aspirations-right.cost.aspirations || left.cost.plates-right.cost.plates || (preferCompactRT ? right.cost.rtSpacing - left.cost.rtSpacing : 0));
     const selected = candidates[0];
-    selected.layoutDecision = selected.qpcrPlates.every(target=>target.layoutCopy==='sample-array')
+    selected.layoutDecision = aligned(selected)
+      ? {mode:'sample-array',reason:'Reference, sample and matching siNTC blocks share columns with a blank row between blocks.'}
+      : selected.qpcrPlates.every(target=>target.layoutCopy==='sample-array')
       ? {mode:'sample-array',reason:'Reference and target sample arrays keep the source order; remaining siNTC reactions are grouped for separate completion.'}
       : selected.cost.blockChanges === 0
       ? {mode:'block-copy',reason:'RT source blocks are copied without reordering; each assay keeps the source sample positions.'}
@@ -2230,6 +2390,58 @@ function createLayoutPlanner(){
   function replanCoverage(existing, coverage){
     if(!['specific','all'].includes(coverage)) fail('Unsupported assay coverage.');
     return plan({...existing.options,groups:existing.groups,assays:existing.assays,coverage,fixedSources:existing});
+  }
+  function preserveLockedPlates(fresh, previous, locks){
+    if(!previous || !Object.values(locks).some(Boolean)) return fresh;
+    const result = prepareManualPlan(fresh);
+    // Assay IDs are positional, so match by label rather than by generated ID.
+    const key = item => JSON.stringify([item.name,item.bioIndex,item.aliquotIndex,item.primerName,item.techIndex]);
+    for(const field of ['cellPlates','rtPlates','qpcrPlates']){
+      if(field === 'cellPlates' && result.options.cellLayout) continue;
+      const plates = result[field];
+      const locked = previous[field].filter(p => locks[p.id]);
+      if(!locked.length || !plates.length) continue;
+      const pending = new Map();
+      for(const target of plates){
+        for(const item of target.wells.flat().filter(Boolean)){
+          const id = key(item);
+          if(!pending.has(id)) pending.set(id,[]);
+          pending.get(id).push(item);
+        }
+      }
+      const claimed = new Set();
+      const restored = new Map();
+      for(const old of locked){
+        const target = plate(plates[0].format,old.id,old.stage);
+        target.staged = [];
+        const restore = (prior,r,c) => {
+          const matches = pending.get(key(prior));
+          if(!matches?.length) return;
+          const index = matches.findIndex(item => item.groupId === prior.groupId && item.measurementSetId === prior.measurementSetId);
+          const [item] = matches.splice(Math.max(0,index),1);
+          claimed.add(item.id);
+          if(r < target.rows && c < target.cols) target.wells[r][c] = item;
+          else target.staged.push(item);
+        };
+        old.wells.forEach((row,r) => row.forEach((item,c) => { if(item) restore(item,r,c); }));
+        (old.staged || []).forEach(item => restore(item));
+        restored.set(old.id,target);
+      }
+      result[field] = plates.map(target => {
+        const replacement = restored.get(target.id);
+        target.wells.forEach((row,r) => row.forEach((item,c) => {
+          if(!item) return;
+          if(claimed.has(item.id)) row[c] = null;
+          else if(replacement) replacement.staged.push(item);
+        }));
+        restored.delete(target.id);
+        return replacement || target;
+      });
+      for(const extra of restored.values()){
+        if(extra.staged.length || extra.wells.some(row => row.some(Boolean))) result[field].push(extra);
+      }
+    }
+    return finalizeManualPlan(result);
   }
   function prepareManualPlan(existing){
     const result = JSON.parse(JSON.stringify(existing));
@@ -2298,12 +2510,15 @@ function createLayoutPlanner(){
     });
     result.diagnostics = budget(result,result.options);
     const cellPairs = result.rtReactions.filter(reaction => reaction.sourceRef && reaction.wellRef).map(reaction => ({reactionId:reaction.id,source:reaction.sourceRef,destination:reaction.wellRef}));
+    const cellPreferred = ['vertical','horizontal'].includes(result.options.rtAxis) ? {sourceAxis:result.options.cellOrientation === 'rows' ? 'horizontal' : 'vertical', destinationAxis:result.options.rtAxis} : null;
+    const qpcrPreferred = ['vertical','horizontal'].includes(result.options.rtAxis) && ['vertical','horizontal'].includes(result.options.qpcrAxis) ? {sourceAxis:result.options.rtAxis, destinationAxis:result.options.qpcrAxis} : null;
     result.transfers = [
-      ...schedule(cellPairs,result.cellPlates,result.rtPlates,profile(result.options.cellPipette,result.options.channels),result.options.lysateVol,'Cell to RT'),
-      ...schedule(templatePairs(result.qpcrReactions),result.rtPlates,result.qpcrPlates,profile(result.options.qpcrPipette,result.options.channels),result.options.tmplVol,'RT to qPCR')
+      ...schedule(cellPairs,result.cellPlates,result.rtPlates,profile(result.options.cellPipette,result.options.channels),result.options.lysateVol,'Cell to RT',cellPreferred),
+      ...schedule(templatePairs(result.qpcrReactions),result.rtPlates,result.qpcrPlates,profile(result.options.qpcrPipette,result.options.channels),result.options.tmplVol,'RT to qPCR',qpcrPreferred)
     ];
     result.mix = bulkAssayMix(result.qpcrReactions,result.assays,result.options);
     result.cost.aspirations = result.transfers.length;
+    result.cost.templateBatches = result.transfers.filter(action => action.stage === 'RT to qPCR').length;
     result.cost.rotations = result.transfers.filter(action => action.sourceAxis !== action.destinationAxis || (action.sourceDirection ?? 1) !== (action.destinationDirection ?? 1)).length;
     result.cost.singleChannelActions = result.transfers.filter(action => action.channelsUsed === 1).length;
     result.alternatives = [{rtAxis:result.rtAxis,qpcrAxis:result.qpcrAxis,rtOrganization:'manual',cost:result.cost}];
@@ -2706,13 +2921,14 @@ function createLayoutPlanner(){
       }
     }
     integer(techRep,'Technical replicates',1,4);
-    const controlPattern = /^(?:si[-_]?NTC|si[-_]?NC|NTC|NC)(?=$|[-_])/i;
+    const controlPattern = /^(?:si[-_]?NTC|si[-_]?NC|NTC|NC|neg(?:ative)?[-_]?ctrl?|neg(?:ative)?[-_]?control|scramble[d]?|mock|empty[-_]?vector)(?=$|[-_])/i;
     const controls = names.filter(name => controlPattern.test(name));
     if(!controls.length) fail('No siNTC biological control was identified. Configure control groups explicitly before importing.');
     const boxes = controls.map((name,index) => ({id:`platemap_control_${index}`,ntcName:name,tag:'',samples:[],suffix:name.replace(controlPattern,'')}));
     for(const name of names.filter(entry => !controls.includes(entry))){
       const suffix = name.match(/[-_].*$/)?.[0] || '';
-      const candidates = boxes.filter(box => box.suffix.toLowerCase() === suffix.toLowerCase());
+      const exactMatches = boxes.filter(box => box.suffix.toLowerCase() === suffix.toLowerCase());
+      const candidates = exactMatches.length ? exactMatches : boxes.filter(box => box.suffix && name.toLowerCase().endsWith(box.suffix.toLowerCase()));
       if(candidates.length !== 1) fail(`${name}: the matching siNTC control is ambiguous. Configure control clusters on the left before importing.`);
       candidates[0].samples.push(name);
     }
@@ -2730,7 +2946,12 @@ function createLayoutPlanner(){
     return {groups,assays,bioRep,techRep,coverage:[...groupData.values()].every(group => group.assays.size === assayNames.length) ? 'all' : 'specific',
       boxes:boxes.map(({suffix,...box}) => box),references,cellFormat:formatFor('cell'),rtFormat:formatFor('rt'),qpcrFormat:formatFor('sample')};
   }
-  return { plan, replanCoverage, move, stage, unstage, importPlateMap, parsePlateMapCSV, inferPlateMapDesign, bulkAssayMix, packQPCR, separateRegions, trackCapacity, rtOrder, profile, start, address, schedule };
+  function updateManualOptions(plan, inputs){
+    const updated = prepareManualPlan(plan);
+    Object.assign(updated.options,inputs);
+    return finalizeManualPlan(updated);
+  }
+  return { plan, preserveLockedPlates, replanCoverage, move, stage, unstage, importPlateMap, parsePlateMapCSV, inferPlateMapDesign, bulkAssayMix, budget, updateManualOptions, packQPCR, separateRegions, trackCapacity, rtOrder, profile, start, address, schedule };
 }
 const LayoutPlanner = createLayoutPlanner();
 
@@ -2759,6 +2980,32 @@ document.addEventListener('change', event => {
   if(event.target.closest('.left-panel') && pipettingSimulatorInputs !== pipettingInputFingerprint()) invalidatePipettingSimulator();
 }, true);
 
+const NON_LAYOUT_OPTION_KEYS = new Set(['deadPct','lysisVol','rtVol','lysateVol','tmplVol','qpcrVol','rtResidual','lysisResidual','tipCapacity']);
+function layoutOptionFingerprint(inputs){
+  const copy = {...inputs};
+  NON_LAYOUT_OPTION_KEYS.forEach(key => { delete copy[key]; });
+  return JSON.stringify(copy);
+}
+function syncManualPlanOptions(plan, inputs){
+  if(['rtVol','rtResidual','tmplVol'].some(key => key in inputs && inputs[key] !== plan.options[key])){
+    return LayoutPlanner.updateManualOptions(plan,inputs);
+  }
+  const updated = JSON.parse(JSON.stringify(plan));
+  Object.assign(updated.options, inputs);
+  updated.diagnostics = LayoutPlanner.budget ? LayoutPlanner.budget(updated, updated.options) : updated.diagnostics;
+  updated.mix = LayoutPlanner.bulkAssayMix(updated.qpcrReactions, updated.assays, updated.options);
+  updated.transfers.forEach(action => {
+    action.volume = action.stage === 'Cell to RT' ? updated.options.lysateVol : updated.options.tmplVol;
+  });
+  return updated;
+}
+
+let _autoCalcTimer = null;
+function scheduleAutoCalc(isStructural = false, delayMs = 220){
+  clearTimeout(_autoCalcTimer);
+  _autoCalcTimer = setTimeout(() => { autoCalc(isStructural); }, delayMs);
+}
+
 function plannedInputs(){
   const groups = [];
   state.ntcBoxes.forEach(box => {
@@ -2774,28 +3021,56 @@ function plannedInputs(){
     cellStart:vs('cell_start_well'), rtStart:vs('rt_start_well'), qpcrStart:vs('qpcr_start_well'),
     cellPipette:vs('cell_pipette') || 'fixed9', qpcrPipette:vs('qpcr_pipette') || 'fixed9', channels:vi('planner_channels') || 12,
     rtAxis:vs('planner_rt_axis') || 'auto', qpcrAxis:vs('planner_qpcr_axis') || 'auto', coverage:vs('planner_coverage') || 'specific',
-    controlMode:vs('planner_controls') || 'central', preference:vs('planner_preference') || 'operations', extraControlRT:!!document.getElementById('planner_extra_rt')?.checked,
+    controlMode:vs('planner_controls') || 'central', preference:vs('planner_preference') || 'aligned', extraControlRT:!!document.getElementById('planner_extra_rt')?.checked,
     rtVol:v('rt_vol'), lysateVol:v('lysate_vol'), lysisVol:v('lysis_vol'), tmplVol:v('tmpl_vol'),
     rtResidual:v('planner_rt_residual'), lysisResidual:v('planner_lysis_residual'), cellLayout:state.cellPlateLayout,
     qpcrVol:v('qpcr_vol'), deadPct:v('dead_vol'), tipCapacity:v('planner_tip_capacity')
   };
 }
 
-function calculate(){
+function calculate(savedDraftPlateId = null){
+  clearTimeout(_autoCalcTimer);
   invalidatePipettingSimulator();
-  if(state.plateEdit?.dirty){showToast('Apply or Reset the current plate draft before recalculating.','warn');return;}
   try {
     const inputs = plannedInputs();
-    if(state.rtPlateLayout || Object.keys(state.qpcrCustomLayouts || {}).length) throw new Error('This configuration contains an existing RT/qPCR layout. Its biological source identities must be mapped before automated replanning; the saved layouts have not been changed. Export the configuration before starting a new design.');
     const qpcrVol = v('qpcr_vol'), tmplVol = inputs.tmplVol, fwdPrimerVol = v('fwd_primer_vol'), revPrimerVol = v('rev_primer_vol');
     const deadPct = v('dead_vol');
     if(!Number.isFinite(deadPct) || deadPct < 0 || qpcrVol <= 0 || fwdPrimerVol < 0 || revPrimerVol < 0) throw new Error('Reaction volumes and overage must be valid non-negative values.');
     const h2oPerWell = qpcrVol / 2 - tmplVol - fwdPrimerVol - revPrimerVol;
     const rtFraction = state.rtKit === 'superscript' ? 0.2 : 0.55;
-    if(h2oPerWell < 0 || inputs.rtVol * (1 - rtFraction) < inputs.lysateVol) throw new Error('Reaction ingredients exceed the specified total volume. Correct the volumes before exporting.');
+    if(h2oPerWell < 0 || inputs.rtVol * (1 - rtFraction) < inputs.lysateVol) throw new Error('Reaction ingredients exceed the specified total volume. Correct the volumes before using this design.');
     const inputKey = JSON.stringify(inputs);
-    if(state.manualPlan && state.manualInputKey !== inputKey) throw new Error('Inputs changed after manual plate editing. Clear manual adjustments to generate a new plan; uploaded Cell sources will stay fixed.');
-    const plan = state.manualPlan || LayoutPlanner.plan(inputs);
+    const edit = state.plateEdit;
+    const previousKey = edit?.inputKey || state.manualInputKey || state.planInputKey;
+    const prior = previousKey && JSON.parse(previousKey);
+    const sameLayout = prior && layoutOptionFingerprint(prior) === layoutOptionFingerprint(inputs);
+    const keepDraft = edit && sameLayout;
+    const previous = edit?.draft || state.manualPlan || state.plan;
+    const locks = {...state.plateLocks};
+    if(edit && !keepDraft) locks[edit.plateId] = true;
+    if(savedDraftPlateId && !sameLayout) locks[savedDraftPlateId] = true;
+    let manual = keepDraft ? state.plan : edit?.draft || state.manualPlan;
+    if(manual && previousKey !== inputKey){
+      if(sameLayout){
+        manual = syncManualPlanOptions(manual,inputs);
+      } else {
+        if(prior && layoutOptionFingerprint({...prior,coverage:inputs.coverage}) === layoutOptionFingerprint(inputs)){
+          for(const plate of [...previous.cellPlates,...previous.rtPlates]) locks[plate.id] = true;
+        }
+        manual = null;
+      }
+    }
+    const plan = manual || LayoutPlanner.preserveLockedPlates(LayoutPlanner.plan(inputs),previous,locks);
+    if(keepDraft && previousKey !== inputKey){
+      state.plateEdit = {...edit,draft:syncManualPlanOptions(edit.draft,inputs),inputKey};
+    } else if(!keepDraft){
+      state.plateEdit = null;
+    }
+    if(!sameLayout || !state.plan) clearAllPlateSelections();
+    const hasManualLayout = keepDraft ? !!state.manualPlan : !!manual || Object.values(locks).some(Boolean);
+    state.manualPlan = hasManualLayout ? plan : null;
+    state.manualInputKey = state.manualPlan ? inputKey : null;
+    state.planInputKey = inputKey;
     state.plan = plan;
     state.groups = plan.groups;
     state.bioRep = inputs.bioRep; state.techRep = inputs.techRep;
@@ -2804,12 +3079,19 @@ function calculate(){
     const lysisWells = plan.samples.length, rtPlateTotal = plan.rtReactions.length, qpcrTotal = plan.qpcrReactions.length;
     const lysisVol = inputs.lysisVol, rtVol = inputs.rtVol, lysateVol = inputs.lysateVol, factor = 1 + deadPct / 100;
     const baseMixPerWell = qpcrVol / 2 + h2oPerWell;
+    const nonTmplVolPerWell = qpcrVol - tmplVol;
+    const _defaultLysisPrepN = Math.ceil(lysisWells * factor);
+    const _defaultRtPrepN = Math.ceil(rtPlateTotal * factor);
+    const _defaultBmPrepN = Math.ceil(qpcrTotal * factor);
+    const prepN_lysis = _prepNOverride.lysis || _defaultLysisPrepN;
+    const prepN_rt = _prepNOverride.rt || _defaultRtPrepN;
+    const prepN_bm = _prepNOverride.bm || _defaultBmPrepN;
+    const prepN_target = _prepNOverride.target || prepN_bm;
     const primers_prep = plan.assays.map(assay => {
       const reactions = plan.qpcrReactions.filter(reaction => reaction.assayId === assay.id);
       const ntcWells = reactions.filter(reaction => reaction.isNTC).length;
-      const preparedVolume = plan.mix.containers.find(container => container.assayId === assay.id)?.totalLoaded || 0;
-      const preparedReactions = preparedVolume / (qpcrVol - tmplVol);
-      return {name:assay.name, isRef:assay.isRef, targetNames:assay.targetNames, targetName:assay.targetNames.join(', '), sampleWells:reactions.length - ntcWells, ntcWells, wellsPerTarget:reactions.length, bm_aliquot:preparedReactions * baseMixPerWell, fwd_total:preparedReactions * fwdPrimerVol, rev_total:preparedReactions * revPrimerVol};
+      const preparedReactions = qpcrTotal ? (reactions.length / qpcrTotal) * prepN_target : 0;
+      return {name:assay.name, isRef:assay.isRef, targetNames:assay.targetNames, targetName:assay.targetNames.join(', '), sampleWells:reactions.length - ntcWells, ntcWells, wellsPerTarget:reactions.length, preparedReactions, bm_aliquot:preparedReactions * baseMixPerWell, fwd_total:preparedReactions * fwdPrimerVol, rev_total:preparedReactions * revPrimerVol};
     });
     const qpcrPlates = plan.qpcrPlates.map((target, index) => ({
       plateIndex:index, plateNumber:index + 1, name:`Plate ${index + 1}`, desc:`${target.wells.flat().filter(Boolean).length} reactions`,
@@ -2817,39 +3099,88 @@ function calculate(){
       sampleData:target.wells.map(row => row.map(reaction => reaction ? reaction.sampleName : '')),
       primerData:target.wells.map(row => row.map(reaction => reaction ? reaction.primerName : ''))
     }));
-    const baseMixTotal = primers_prep.reduce((sum, primer) => sum + primer.bm_aliquot, 0);
+    const baseMixTotal = prepN_bm * baseMixPerWell;
     state.calc = {
       plan, nGroups:plan.groups.length, bioRep:inputs.bioRep, cellFmt:inputs.cellFormat, dims:PLATE_DIMS[inputs.cellFormat], rtFmt:inputs.rtFormat, rtDims:PLATE_DIMS[inputs.rtFormat],
       lysisVol, lysateVol, rtVol, deadPct, qpcrFmt:inputs.qpcrFormat, techRep:inputs.techRep, qpcrVol, tmplVol, fwdPrimerVol, revPrimerVol,
-      lysisWells, rtPlateTotal, qpcrTotal, refPrimers:plan.assays.filter(assay => assay.isRef), nonRefPrimers:plan.assays.filter(assay => !assay.isRef), allPrimers:plan.assays, primers_prep,
-      hepatoLysisSol_prep:state.lysisKit === 'hepato' ? 0.97 * lysisVol * lysisWells * factor : 0,
-      hepatoEzDNase_prep:state.lysisKit === 'hepato' ? 0.01 * lysisVol * lysisWells * factor : 0,
-      hepatoLysisGuard_prep:state.lysisKit === 'hepato' ? 0.02 * lysisVol * lysisWells * factor : 0,
-      lysisBuffer_prep:state.lysisKit === 'standard' ? lysisVol * lysisWells * factor : 0,
-      dnaseI_prep:state.lysisKit === 'standard' && state.dnase ? lysisVol / 100 * lysisWells * factor : 0,
-      stopSol_prep:state.lysisKit === 'standard' ? lysisVol / 10 * lysisWells * factor : 0,
-      viloMM_prep:rtVol * 0.2 * rtPlateTotal * factor, viloH2O_prep:(rtVol * 0.8 - lysateVol) * rtPlateTotal * factor,
-      rtBuf2x_prep:rtVol * 0.5 * rtPlateTotal * factor, rtEnz20x_prep:rtVol * 0.05 * rtPlateTotal * factor, rtH2O_prep:(rtVol * 0.45 - lysateVol) * rtPlateTotal * factor,
-      rtMasterMix_prep:(rtVol - lysateVol) * rtPlateTotal * factor,
-      qpcrMMPerWell:qpcrVol / 2, h2oPerWell, baseMixPerWell, nonTmplVolPerWell:qpcrVol - tmplVol,
-      baseMixTotal, qpcrMM_total:baseMixTotal * (qpcrVol / 2) / baseMixPerWell, h2oTotal:baseMixTotal * h2oPerWell / baseMixPerWell,
-      qpcrPlates, warnings:[...plan.diagnostics]
+      lysisWells, rtPlateTotal, qpcrTotal, prepN_lysis, prepN_rt, prepN_bm, prepN_target,
+      refPrimers:plan.assays.filter(assay => assay.isRef), nonRefPrimers:plan.assays.filter(assay => !assay.isRef), allPrimers:plan.assays, primers_prep,
+      hepatoLysisSol_prep:state.lysisKit === 'hepato' ? (48.5/50) * lysisVol * prepN_lysis : 0,
+      hepatoEzDNase_prep:state.lysisKit === 'hepato' ? (0.5/50) * lysisVol * prepN_lysis : 0,
+      hepatoLysisGuard_prep:state.lysisKit === 'hepato' ? (1.0/50) * lysisVol * prepN_lysis : 0,
+      lysisBuffer_prep:state.lysisKit === 'standard' ? lysisVol * prepN_lysis : 0,
+      dnaseI_prep:state.lysisKit === 'standard' && state.dnase ? (lysisVol / 100) * prepN_lysis : 0,
+      stopSol_prep:state.lysisKit === 'standard' ? (lysisVol / 10) * prepN_lysis : 0,
+      viloMM_prep:rtVol * 0.2 * prepN_rt, viloH2O_prep:(rtVol * 0.8 - lysateVol) * prepN_rt,
+      rtBuf2x_prep:rtVol * 0.5 * prepN_rt, rtEnz20x_prep:rtVol * 0.05 * prepN_rt, rtH2O_prep:(rtVol * 0.45 - lysateVol) * prepN_rt,
+      rtMasterMix_prep:(rtVol - lysateVol) * prepN_rt,
+      qpcrMMPerWell:qpcrVol / 2, h2oPerWell, baseMixPerWell, nonTmplVolPerWell,
+      baseMixTotal, qpcrMM_total:prepN_bm * (qpcrVol / 2), h2oTotal:prepN_bm * h2oPerWell,
+      qpcrPlates, warnings:mergeDesignAlerts(plan.diagnostics)
     };
     if(inputs.controlMode === 'central' && plan.qpcrPlates.length > 1) state.calc.warnings.push({type:'warn', text:'Centralized siNTC measurements may be on another plate. Verify the cross-plate control association in the transfer list and analysis software.'});
+    const unused = state.targets.filter(target => !plan.qpcrReactions.some(reaction => !reaction.isRef && target.primers.some(p => p.trim().toLowerCase() === reaction.primerName.toLowerCase())));
+    if(unused.length){
+      const names = unused.map(target => `"${target.name}"`).join(', ');
+      state.calc.warnings.push({type:'info', text:`No qPCR wells for ${names} under "${inputs.coverage === 'specific' ? 'Own targets + reference' : 'All targets'}". Check sample assignments in Step 1 or review Assay Coverage.`});
+    }
     state.validatedInputFingerprint = pipettingInputFingerprint();
+    document.getElementById('warnings_wrap').innerHTML = '';
     renderOutput();
+    return true;
   } catch(error){
-    state.plan = null; state.calc = null;
-    document.getElementById('output_main').style.display = 'none';
-    document.getElementById('output_placeholder').style.display = '';
-    document.getElementById('warnings_wrap').innerHTML = `<div class="err-box">${escHtml(error.message)}</div>`;
-    if(state.manualPlan) document.getElementById('warnings_wrap').innerHTML += '<button type="button" class="btn-secondary" onclick="clearPlannerEdits()">Clear manual adjustments and replan</button>';
+    const hasExistingPlan = Boolean(state.plan && state.calc);
+    if(state.manualPlan && (!hasExistingPlan || state.manualPlan !== state.calc.plan)){
+      if(!state.plan) clearAllPlateSelections();
+      state.plan = state.manualPlan;
+      state.planInputKey = state.manualInputKey;
+      state.calc = null;
+      document.getElementById('output_placeholder').style.display = 'none';
+      document.getElementById('output_main').style.display = '';
+      document.getElementById('reagent_table_wrap').innerHTML = '<div id="plate_cell"></div><div id="plate_rt"></div><div id="plate_qpcr"></div>';
+      renderCellPlate();renderRTPlate();renderQPCRPlate();
+      renderPlateMapValidation();
+    } else if(!hasExistingPlan){
+      state.plan = null; state.calc = null;
+      document.getElementById('output_main').style.display = 'none';
+      document.getElementById('output_placeholder').style.display = '';
+    } else {
+      renderPlateMapValidation();
+    }
+    const wWrap = document.getElementById('warnings_wrap');
+    wWrap.innerHTML = `<div class="err-box">${escHtml(error.message)}</div>`;
+    if(state.manualPlan) wWrap.innerHTML += '<button type="button" class="btn-secondary" onclick="clearPlannerEdits()">Clear manual adjustments and replan</button>';
+    return false;
   }
 }
 
+function mergeDesignAlerts(entries){
+  const groups = new Map();
+  for(const {type,subject,location,message,text} of entries){
+    const key = JSON.stringify([type,message || text]);
+    if(!groups.has(key)) groups.set(key,{type,message:message || text,subjects:new Map()});
+    if(!subject) continue;
+    const subjects = groups.get(key).subjects;
+    if(!subjects.has(subject)) subjects.set(subject,new Set());
+    subjects.get(subject).add(location);
+  }
+  return [...groups.values()].map(({type,message,subjects}) => {
+    const labels = [...subjects].map(([name,locations]) => {
+      const sorted = [...locations].sort((a,b) => String(a).localeCompare(String(b),'en',{numeric:true}));
+      return `${name} ${sorted.join(', ')}`;
+    });
+    return {type,text:labels.length ? `${labels.join('; ')}: ${message}` : message};
+  });
+}
+
 function requireValidPlan(){
-  if(state.plateEdit?.dirty){showToast('Apply or Reset the plate draft before exporting.','warn');return false;}
-  if(!state.plan || !state.calc || state.calc.warnings.some(warning => warning.type === 'err')){ showToast('Resolve all plan errors before exporting an executable layout.', 'err'); return false; }
+  const plan = state.plateEdit?.draft || state.plan;
+  if(!plan){ showToast('No layout to download yet. Export Config to save settings.', 'warn'); return false; }
+  const staged = [...plan.cellPlates,...plan.rtPlates,...plan.qpcrPlates].some(plate => plate.staged?.length);
+  if(staged || state.plateEdit?.dirty || !state.calc || state.calc.warnings.some(warning => warning.type === 'err') ||
+     (state.planInputKey && state.planInputKey !== JSON.stringify(plannedInputs()))){
+    showToast('Saving an unvalidated layout. CSV includes placed wells only. Save Design HTML or Config to keep unplaced wells.', 'warn');
+  }
   return true;
 }
 
@@ -2865,7 +3196,7 @@ function downloadText(name, text, type = 'text/csv;charset=utf-8'){
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function transferRows(){
-  const plan = state.plan;
+  const plan = state.plateEdit?.draft || state.plan;
   const rows = [['Order','Action','Stage','Assay','Dispense Index','Channel','Source Plate','Source Well','Destination Plate','Destination Well','Reaction ID','Dispense uL','Aspirated Per Channel uL','Source Axis','Destination Axis','Tip Policy']];
   let order = 0;
   plan.transfers.filter(action => action.stage === 'Cell to RT').forEach(action => action.pairs.forEach((pair, channel) => rows.push([++order,action.id,action.stage,'',1,pair.channelId || channel + 1,pair.source.plateId,pair.source.well,pair.destination.plateId,pair.destination.well,pair.reactionId,action.volume,action.volume,action.sourceAxis,action.destinationAxis,action.tipPolicy])));
@@ -2875,7 +3206,7 @@ function transferRows(){
 function downloadTransferCSV(){ if(requireValidPlan()) downloadText('cells_to_ct_transfers.csv', csvText(transferRows())); }
 function downloadPlateMapCSV(){
   if(!requireValidPlan()) return;
-  const plan = state.plan;
+  const plan = state.plateEdit?.draft || state.plan;
   const rows = [];
   const appendGrid = (title, target, mapCell) => {
     if(rows.length) rows.push(Array(target.cols + 1).fill(''), Array(target.cols + 1).fill(''));
@@ -2896,24 +3227,68 @@ function downloadPlateMapCSV(){
 }
 function downloadQpcrAnalysisCSV(){
   if(!requireValidPlan()) return;
+  const plan = state.plateEdit?.draft || state.plan;
   const today = new Date();
   const date = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2,'0')}${String(today.getDate()).padStart(2,'0')}`;
-  state.plan.qpcrPlates.forEach(target => {
-  const rows = [['[Sample Setup]','','','','','','','','',''],['Well','Well Position','Sample Name','Target Name','Biogroup Name','Biogroup Color','Task','Reporter','Quencher','Comments']];
-  target.wells.forEach((row, rowIndex) => row.forEach((reaction, colIndex) => {
-    const well = LayoutPlanner.address(rowIndex,colIndex);
-    if(!reaction){ rows.push([rowIndex * target.cols + colIndex + 1,well,'','','','','','','','']); return; }
-    const group = state.plan.groups.find(entry => entry.id === reaction.groupId);
-    const controlGroup = state.plan.groups.find(entry => entry.boxId === group?.boxId && entry.isNTC);
-    const repLabel = state.plan.options.techRep > 1 ? `BioRep ${reaction.bioIndex}, TechRep ${reaction.techIndex}` : `BioRep ${reaction.bioIndex}`;
-    const rtLabel = reaction.sourceRef ? `RT ${state.plan.rtPlates.length > 1 ? `${reaction.sourceRef.plateId} ` : ''}${reaction.sourceRef.well}` : '';
-    const roleLabel = reaction.isNTC ? 'Control' : (controlGroup ? `Ctrl: ${controlGroup.name}` : '');
-    const comments = [repLabel, rtLabel, roleLabel].filter(Boolean).join(' | ');
-    rows.push([rowIndex * target.cols + colIndex + 1,well,reaction.sampleName,reaction.primerName,reaction.name,'','UNKNOWN','SYBR','None',comments]);
-  }));
-  const suffix = state.plan.qpcrPlates.length > 1 ? `_${target.id}` : '';
-  downloadText(`${date}_qPCR_QS_analysis${suffix}.csv`, csvText(rows));
+  plan.qpcrPlates.forEach((target, plateIdx) => {
+    const rows = [['[Sample Setup]','','','','','','','','',''],['Well','Well Position','Sample Name','Target Name','Biogroup Name','Biogroup Color','Task','Reporter','Quencher','Comments']];
+    target.wells.forEach((row, rowIndex) => row.forEach((reaction, colIndex) => {
+      const well = LayoutPlanner.address(rowIndex,colIndex);
+      if(!reaction){ rows.push([rowIndex * target.cols + colIndex + 1,well,'','','','','','','','']); return; }
+      const group = plan.groups.find(entry => entry.id === reaction.groupId);
+      const controlGroup = plan.groups.find(entry => entry.boxId === group?.boxId && entry.isNTC);
+      const repLabel = plan.options.techRep > 1 ? `BioRep ${reaction.bioIndex}, TechRep ${reaction.techIndex}` : `BioRep ${reaction.bioIndex}`;
+      const rtLabel = reaction.sourceRef ? `RT ${plan.rtPlates.length > 1 ? `${reaction.sourceRef.plateId} ` : ''}${reaction.sourceRef.well}` : '';
+      const roleLabel = reaction.isNTC ? 'Control' : (controlGroup ? `Ctrl: ${controlGroup.name}` : '');
+      const comments = [repLabel, rtLabel, roleLabel].filter(Boolean).join(' | ');
+      const biogroupColor = typeof getGroupColor === 'function' ? getGroupColor(reaction.name, reaction.isNTC || group?.isNTC) : '';
+      rows.push([rowIndex * target.cols + colIndex + 1,well,reaction.sampleName,reaction.primerName,reaction.name,biogroupColor,'UNKNOWN','SYBR','None',comments]);
+    }));
+    const suffix = state.plan.qpcrPlates.length > 1 ? `_${target.id}` : '';
+    if(plateIdx > 0 && typeof window !== 'undefined' && typeof setTimeout === 'function'){
+      setTimeout(() => { downloadText(`${date}_qPCR_QS_analysis${suffix}.csv`, csvText(rows)); }, plateIdx * 150);
+    } else {
+      downloadText(`${date}_qPCR_QS_analysis${suffix}.csv`, csvText(rows));
+    }
   });
+}
+function buildConfigSnapshot(){
+  const fields = Object.fromEntries(PLANNER_FIELDS.map(id => { const element = document.getElementById(id); return [id,element.type === 'checkbox' ? element.checked : element.value]; }));
+  const config = {meta:{app:'cells-to-ct-designer',version:'3.0',exportDate:new Date().toISOString()}, fields, sampleInputText:state.sampleInputText, ntcSelections:[...state.ntcSelections], ntcUserDeselected:[...(state.ntcUserDeselected || [])], ntcBoxes:state.ntcBoxes, targets:state.targets, refGenes:state.refGenes, sampleTargetOverrides:state.sampleTargetOverrides, dnase:state.dnase, cellPlateLayout:state.cellPlateLayout};
+  config.manualPlan = state.plateEdit?.draft || state.manualPlan || state.plan;
+  config.manualInputKey = state.plateEdit?.inputKey || state.manualInputKey || state.planInputKey;
+  config.draftPlateId = state.plateEdit?.plateId || null;
+  config.editedFields = PLANNER_FIELDS.filter(id => document.getElementById(id)._userEdited);
+  config.plateLocks = {...state.plateLocks};
+  config.prepNOverride = {..._prepNOverride};
+  config.simulatorDeviceSettings = pipettingSimulatorView?.getDeviceSettings() || null;
+  return config;
+}
+function serializeDesignHTML(baseHtml, config){
+  const safeJson = JSON.stringify(config).replace(/</g, '\\u003c').replace(/-->/g, '--\\u003e');
+  const markerStart = '<!-- saved-design-snapshot:' + 'start -->';
+  const markerEnd = '<!-- saved-design-snapshot:' + 'end -->';
+  const snapshotTag = [markerStart, '<script id="saved_design_snapshot" type="application/json">' + safeJson + '</' + 'script>', markerEnd].join('\n');
+  if(baseHtml.includes(markerStart) && baseHtml.includes(markerEnd)){
+    const startIdx = baseHtml.indexOf(markerStart);
+    const endIdx = baseHtml.indexOf(markerEnd) + markerEnd.length;
+    return baseHtml.slice(0, startIdx) + snapshotTag + baseHtml.slice(endIdx);
+  }
+  const end = baseHtml.lastIndexOf('</body>');
+  return baseHtml.slice(0,end) + snapshotTag + '\n' + baseHtml.slice(end);
+}
+function downloadDesignHTML(){
+  const config = buildConfigSnapshot();
+  const copy = document.documentElement.cloneNode(true);
+  copy.dataset.savedDesign = 'true';
+  copy.querySelectorAll('#saved_design_snapshot,#toast_container').forEach(node => node.remove());
+  copy.querySelector('#restore_reason').textContent = '';
+  copy.querySelectorAll('#pipetting_simulator,#plate_cell,#plate_rt,#plate_qpcr,#reagent_table_wrap').forEach(node => node.replaceChildren());
+  const htmlSnapshot = serializeDesignHTML(`<!DOCTYPE html>\n${copy.outerHTML}`, config);
+  const today = new Date();
+  const date = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2,'0')}${String(today.getDate()).padStart(2,'0')}`;
+  downloadText(`${date}_Cells_to_CT_Design.html`, htmlSnapshot, 'text/html;charset=utf-8');
+  showToast('Saved standalone interactive design HTML.', 'ok');
 }
 
 function renderPlannedStage(stage){
@@ -2926,6 +3301,7 @@ function renderPlannedStage(stage){
     const fixed = stage === 'cell' && !!plan.options.cellLayout;
     const locked = fixed || !!state.plateLocks?.[target.id];
     const dirty = state.plateEdit?.plateId === target.id && state.plateEdit.dirty;
+    const undoCount = state.plateEdit?.plateId === target.id ? (state.plateEdit.history?.length || 0) : 0;
     const selectedWellCount = (_plateSelectedWells[target.id]?.size || 0);
     const stagedCount = (target.staged || []).length;
     const wells = target.wells.map(row => row.map(item => item ? {
@@ -2934,31 +3310,32 @@ function renderPlannedStage(stage){
       title:`${item.name} | biological sample ${item.bioIndex}${item.primerName ? ` | ${item.primerName} | technical replicate ${item.techIndex}` : ''}\n${target.id} ${item.wellRef.well}${item.sourceRef ? `\nSource: ${item.sourceRef.plateId} ${item.sourceRef.well}` : ''}${item.aliquotIndex ? '\nAdditional RT aliquot' : ''}`
     } : null));
     const viewButtons = stage === 'qpcr' ? `<button type="button" class="tab-btn${state.plannerView !== 'primer' ? ' active' : ''}" onclick="setPlannerView('sample')">Sample</button><button type="button" class="tab-btn${state.plannerView === 'primer' ? ' active' : ''}" onclick="setPlannerView('primer')">Primer</button>` : '';
+    const copyFromCellBtn = stage === 'rt' ? `<button type="button" class="btn-secondary btn-sm" data-plate-copy-cell="${target.id}" title="Copy physical sample positions directly from the Cell plate (1:1 or compressed)" onclick="copyRTFromCellPlate('${target.id}')"${locked ? ' disabled' : ''}>Copy from Cell Plate</button>` : '';
     const delButton = !fixed ? `<button type="button" class="btn-secondary btn-sm" id="btn_delete_${target.id}" data-plate-delete="${target.id}" title="Remove selected wells to right-side group staging (Del / Backspace)" onclick="deleteSelectedPlateWells('${target.id}')"${locked || !selectedWellCount ? ' disabled' : ''}>Delete (Del)</button>` : '';
+    const undoButton = !fixed ? `<button type="button" class="btn-secondary btn-sm" data-plate-undo="${target.id}" title="Undo last move/delete on this plate (Ctrl+Z)" onclick="undoPlateDraft('${target.id}')"${undoCount ? '' : ' disabled'}>Undo${undoCount ? ` (${undoCount})` : ''}</button>` : '';
     const stagedBadge = stagedCount ? ` · <span style="color:var(--warn)">${stagedCount} staged</span>` : '';
-    return `<div class="plate-toolbar" style="flex-wrap:wrap"><span class="plate-toolbar-title">${escHtml(target.id)} · ${target.format}-well · ${target.wells.flat().filter(Boolean).length} wells${stagedBadge} · ${dirty ? 'Draft' : locked ? 'Locked' : 'Applied'}</span><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${viewButtons}${delButton}<button type="button" class="btn-secondary btn-sm" data-plate-reset="${target.id}" title="Discard unapplied moves on this plate" onclick="resetPlateDraft('${target.id}')"${dirty ? '' : ' disabled'}>Reset</button><button type="button" class="btn-primary btn-sm" data-plate-apply="${target.id}" title="Apply this plate draft and synchronize source mappings" onclick="applyPlateDraft('${target.id}')"${dirty ? '' : ' disabled'}>Apply</button><button type="button" class="btn-secondary btn-sm" data-plate-lock="${target.id}" aria-pressed="${locked}" title="${fixed ? 'Uploaded Cell source positions are fixed' : locked ? 'Unlock this plate for editing' : 'Lock this plate against dragging'}" onclick="togglePlateLock('${target.id}')"${fixed ? ' disabled' : ''}>${locked && !fixed ? 'Unlock' : 'Lock'}</button></div></div>${buildPlateGrid(target, wells, target.format === 384, target.id, buildPlateStagingHTML(target, plan, stage))}`;
+    return `<div class="plate-toolbar" style="flex-wrap:wrap"><span class="plate-toolbar-title">${escHtml(target.id)} · ${target.format}-well · ${target.wells.flat().filter(Boolean).length} wells${stagedBadge} · ${dirty ? 'Draft' : locked ? 'Locked' : 'Applied'}</span><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${viewButtons}${copyFromCellBtn}${delButton}${undoButton}<button type="button" class="btn-secondary btn-sm" data-plate-reset="${target.id}" title="Discard unapplied moves on this plate" onclick="resetPlateDraft('${target.id}')"${dirty ? '' : ' disabled'}>Reset</button><button type="button" class="btn-primary btn-sm" data-plate-apply="${target.id}" title="Apply this plate draft and synchronize source mappings" onclick="applyPlateDraft('${target.id}')"${dirty ? '' : ' disabled'}>Apply</button><button type="button" class="btn-secondary btn-sm" data-plate-lock="${target.id}" aria-pressed="${locked}" title="${fixed ? 'Uploaded Cell source positions are fixed' : locked ? 'Unlock this plate for editing' : 'Lock this plate against dragging'}" onclick="togglePlateLock('${target.id}')"${fixed ? ' disabled' : ''}>${locked && !fixed ? 'Unlock' : 'Lock'}</button></div></div>${buildPlateGrid(target, wells, target.format === 384, target.id, buildPlateStagingHTML(target, plan, stage))}`;
   }).join('') + (stage === 'qpcr' && state.plannerView === 'primer' ? makePrimerLegend() : makeSampleLegend());
   plates.forEach(target => {
+    attachPlateTooltipEvents(container, target.id);
     const locked = stage === 'cell' && !!plan.options.cellLayout || !!state.plateLocks?.[target.id];
     container.querySelector(`.plate-grid[data-plate="${target.id}"]`).dataset.locked = String(locked);
     if(locked) return;
-    const ensureEditablePlate = () => {
-      if(state.plateEdit && state.plateEdit.plateId !== target.id) throw new Error('Apply or Reset the other plate draft before editing this plate.');
-    };
     const commitDraft = nextDraft => {
-      state.plateEdit = {plateId:target.id,draft:nextDraft,dirty:true,inputKey:state.plateEdit?.inputKey || JSON.stringify(plannedInputs())};
+      applyOtherPlateDraft(target.id);
+      const prevDraft = state.plateEdit?.plateId === target.id ? state.plateEdit.draft : state.plan;
+      const history = state.plateEdit?.plateId === target.id ? [...(state.plateEdit.history || []), prevDraft].slice(-25) : [prevDraft];
+      state.plateEdit = {plateId:target.id,draft:nextDraft,dirty:true,history,inputKey:state.plateEdit?.inputKey || state.planInputKey};
       invalidatePipettingSimulator();
       renderPlannedStage(stage);
     };
     attachPlateInteractiveEvents(container,target.id,(coordinates,dRow,dCol) => {
       try {
-        ensureEditablePlate();
         commitDraft(LayoutPlanner.move(state.plateEdit?.draft || state.plan,target.id,coordinates,dRow,dCol));
       } catch(error){ showToast(escHtml(error.message),'err'); }
     },{
       onStageWells(coordinates){
         try {
-          ensureEditablePlate();
           const staged = LayoutPlanner.stage(state.plateEdit?.draft || state.plan,target.id,coordinates);
           clearPlateSelection(target.id);
           commitDraft(staged);
@@ -2966,7 +3343,6 @@ function renderPlannedStage(stage){
       },
       onUnstageWells(placements){
         try {
-          ensureEditablePlate();
           const unstaged = LayoutPlanner.unstage(state.plateEdit?.draft || state.plan,target.id,placements);
           clearStagedSelection(target.id);
           clearPlateSelection(target.id);
@@ -2984,6 +3360,109 @@ function stageForPlateId(plateId){
   return 'qpcr';
 }
 
+function copyRTFromCellPlate(plateId){
+  const current = state.plateEdit?.draft || state.plan;
+  if(!current || !current.cellPlates?.length) return;
+  if(state.plateLocks?.[plateId]){ showToast('Unlock this RT plate before copying from Cell plate.','warn'); return; }
+  if(current.rtPlates.length > 1){
+    showToast('Copy from Cell Plate applies when all RT samples fit one RT plate.','warn');
+    return;
+  }
+  try {
+    const cellPlate = current.cellPlates[0];
+    const rtPlate = current.rtPlates.find(p => p.id === plateId) || current.rtPlates[0];
+    const copied = JSON.parse(JSON.stringify(current));
+    const targetPlate = copied.rtPlates.find(p => p.id === rtPlate.id);
+    const cellItems = cellPlate.wells.flat().filter(Boolean);
+    if(!cellItems.length) return;
+    const minR = Math.min(...cellItems.map(s => s.wellRef.row));
+    const minC = Math.min(...cellItems.map(s => s.wellRef.col));
+    const maxR = Math.max(...cellItems.map(s => s.wellRef.row));
+    const maxC = Math.max(...cellItems.map(s => s.wellRef.col));
+    const sameFormat = cellPlate.format === targetPlate.format;
+    const fitsSameCoords = sameFormat && maxR < targetPlate.rows && maxC < targetPlate.cols;
+    const origin = LayoutPlanner.start(copied.options.rtStart, targetPlate.format);
+    const spanR = maxR - minR + 1, spanC = maxC - minC + 1;
+    if(!fitsSameCoords && (origin.row + spanR > targetPlate.rows - 1 || origin.col + spanC > targetPlate.cols - 1)){
+      throw new Error(`Cell block (${spanR}x${spanC}) does not fit inside ${targetPlate.id} (${targetPlate.format}-well).`);
+    }
+    if(fitsSameCoords && cellItems.some(s => s.wellRef.row === 0 || s.wellRef.col === 0 || s.wellRef.row === targetPlate.rows - 1 || s.wellRef.col === targetPlate.cols - 1)){
+      throw new Error(`Cell plate uses outer edge wells; RT plate keeps edge wells protected.`);
+    }
+    const allRt = copied.rtReactions;
+    const primaryBySample = new Map(allRt.filter(r => (r.aliquotIndex || 0) === 0).map(r => [r.sampleId, r]));
+    const extraAliquots = allRt.filter(r => (r.aliquotIndex || 0) > 0);
+    targetPlate.wells = Array.from({length:targetPlate.rows}, () => Array(targetPlate.cols).fill(null));
+    delete targetPlate.staged;
+    cellItems.forEach(sample => {
+      const rtReaction = primaryBySample.get(sample.id);
+      if(!rtReaction) return;
+      const destRow = fitsSameCoords ? sample.wellRef.row : origin.row + (sample.wellRef.row - minR);
+      const destCol = fitsSameCoords ? sample.wellRef.col : origin.col + (sample.wellRef.col - minC);
+      rtReaction.wellRef = { plateId: targetPlate.id, row: destRow, col: destCol, well: LayoutPlanner.address(destRow, destCol) };
+      targetPlate.wells[destRow][destCol] = rtReaction;
+    });
+    // Place any extra siNTC RT aliquots right after the copied block
+    if(extraAliquots.length){
+      const nextStartCol = (fitsSameCoords ? maxC : origin.col + spanC - 1) + 2;
+      let colCursor = nextStartCol < targetPlate.cols - 1 ? nextStartCol : origin.col;
+      let rowCursor = nextStartCol < targetPlate.cols - 1 ? (fitsSameCoords ? minR : origin.row) : (fitsSameCoords ? maxR : origin.row + spanR - 1) + 2;
+      extraAliquots.forEach(aliquot => {
+        while(rowCursor < targetPlate.rows - 1 && targetPlate.wells[rowCursor][colCursor]){
+          rowCursor++;
+          if(rowCursor >= targetPlate.rows - 1){ rowCursor = origin.row; colCursor++; }
+        }
+        if(colCursor >= targetPlate.cols - 1 || rowCursor >= targetPlate.rows - 1) throw new Error('Not enough room on RT plate for extra siNTC RT aliquots.');
+        aliquot.wellRef = { plateId: targetPlate.id, row: rowCursor, col: colCursor, well: LayoutPlanner.address(rowCursor, colCursor) };
+        targetPlate.wells[rowCursor][colCursor] = aliquot;
+      });
+    }
+    const fixedSources = LayoutPlanner.move(copied, targetPlate.id, [{ r: allRt[0].wellRef.row, c: allRt[0].wellRef.col }], 0, 0);
+    const fresh = LayoutPlanner.plan({ ...copied.options, groups: copied.groups, assays: copied.assays, fixedSources });
+    const replanned = LayoutPlanner.preserveLockedPlates(fresh,current,state.plateLocks);
+    state.plateEdit = null;
+    if(replanned.qpcrReactions.some(r => !r.sourceRef) || replanned.diagnostics?.some(d => d.type === 'err')){
+      state.manualPlan = replanned;
+      state.manualInputKey = JSON.stringify(plannedInputs());
+      clearPlateSelection(targetPlate.id);
+      clearStagedSelection(targetPlate.id);
+      calculate();
+      showToast(`Copied sample coordinates from ${cellPlate.id} to ${targetPlate.id} (review volume warnings).`, 'warn');
+      return;
+    }
+    state.manualPlan = replanned;
+    state.manualInputKey = JSON.stringify(plannedInputs());
+    clearPlateSelection(targetPlate.id);
+    clearStagedSelection(targetPlate.id);
+    calculate();
+    showToast(`Copied sample coordinates from ${cellPlate.id} to ${targetPlate.id} and replanned qPCR.`, 'ok');
+  } catch(error){
+    showToast(escHtml(error.message), 'err');
+  }
+}
+
+function undoPlateDraft(plateId){
+  const activeId = plateId || state.plateEdit?.plateId;
+  if(!activeId || !state.plateEdit || state.plateEdit.plateId !== activeId) return;
+  const history = state.plateEdit.history || [];
+  if(!history.length) return;
+  const prevDraft = history[history.length - 1];
+  const remaining = history.slice(0, -1);
+  clearPlateSelection(activeId);
+  clearStagedSelection(activeId);
+  if(!remaining.length){
+    state.plateEdit = null;
+    renderCellPlate();renderRTPlate();renderQPCRPlate();
+    renderPlateMapValidation();
+    if(state.calc) renderPipettingSimulator(state.plan);
+  } else {
+    const draft = syncManualPlanOptions(prevDraft,JSON.parse(state.plateEdit.inputKey));
+    state.plateEdit = { ...state.plateEdit, draft, history: remaining, dirty: true };
+    invalidatePipettingSimulator();
+    renderPlannedStage(stageForPlateId(activeId));
+  }
+}
+
 function deleteSelectedPlateWells(plateId){
   const activeId = plateId || _activePlateId;
   if(!activeId) return;
@@ -2996,10 +3475,12 @@ function deleteSelectedPlateWells(plateId){
   const locked = fixed || !!state.plateLocks?.[activeId];
   if(locked){ showToast('Unlock this plate before deleting wells.','warn'); return; }
   try {
-    if(state.plateEdit && state.plateEdit.plateId !== activeId) throw new Error('Apply or Reset the other plate draft before editing this plate.');
+    const prevDraft = state.plateEdit?.draft || state.plan;
+    const history = state.plateEdit?.plateId === activeId ? [...(state.plateEdit.history || []), prevDraft].slice(-25) : [prevDraft];
     const staged = LayoutPlanner.stage(plan, activeId, Array.from(sel).map(parseSelectedKey));
+    applyOtherPlateDraft(activeId);
     clearPlateSelection(activeId);
-    state.plateEdit = {plateId:activeId,draft:staged,dirty:true,inputKey:state.plateEdit?.inputKey || JSON.stringify(plannedInputs())};
+    state.plateEdit = {plateId:activeId,draft:staged,dirty:true,history,inputKey:state.plateEdit?.inputKey || state.planInputKey};
     invalidatePipettingSimulator();
     renderPlannedStage(stage);
   } catch(error){ showToast(escHtml(error.message),'err'); }
@@ -3011,13 +3492,16 @@ function resetPlateDraft(plateId){
   clearPlateSelection(plateId);
   clearStagedSelection(plateId);
   renderCellPlate();renderRTPlate();renderQPCRPlate();
-  renderPipettingSimulator(state.plan);
+  renderPlateMapValidation();
+  if(state.calc) renderPipettingSimulator(state.plan);
+}
+function applyOtherPlateDraft(plateId){
+  const active = state.plateEdit?.plateId;
+  if(active && active !== plateId) applyPlateDraft(active);
 }
 function applyPlateDraft(plateId){
   const edit = state.plateEdit;
   if(!edit || edit.plateId !== plateId) return;
-  if(edit.inputKey !== JSON.stringify(plannedInputs())){showToast('Inputs changed during editing. Reset this draft, then recalculate before moving wells.','warn');return;}
-  if(edit.draft.diagnostics.some(entry => entry.type === 'err')){showToast('Resolve the source or volume errors before applying this draft.','err');return;}
   state.manualPlan = edit.draft;
   state.manualInputKey = edit.inputKey;
   state.plateEdit = null;
@@ -3026,48 +3510,31 @@ function applyPlateDraft(plateId){
   calculate();
 }
 function togglePlateLock(plateId){
-  if(state.plateEdit?.dirty){showToast('Apply or Reset the plate draft before locking.','warn');return;}
   state.plateLocks ||= {};
   state.plateLocks[plateId] = !state.plateLocks[plateId];
+  if(state.plateLocks[plateId] && state.plateEdit?.plateId === plateId) applyPlateDraft(plateId);
   clearPlateSelection(plateId);
   renderCellPlate();renderRTPlate();renderQPCRPlate();
 }
 function clearPlannerEdits(){ state.plateEdit = null;state.manualPlan = null; state.manualInputKey = null; calculate(); }
 function setPlannerView(view){ state.plannerView = view; renderQPCRPlate(); }
-async function changeAssayCoverage(select){
-  if(state.plateEdit?.dirty){select.value = state.plan.options.coverage;showToast('Apply or Reset the plate draft before changing assay coverage.','warn');return;}
-  if(!state.manualPlan){autoCalc(true);return;}
-  const existing = state.manualPlan, previous = existing.options.coverage, coverage = select.value;
-  if(coverage === previous) return;
-  select.disabled = true;
-  try {
-    const priorInputs = JSON.parse(state.manualInputKey), currentInputs = plannedInputs();
-    if(Object.keys(currentInputs).some(key => key !== 'coverage' && JSON.stringify(priorInputs[key]) !== JSON.stringify(currentInputs[key]))) throw new Error('Other settings also changed after manual editing. Resolve those changes before changing assay coverage.');
-    const confirmed = await showInputModal('Changing assay coverage will redesign the qPCR plates. Existing Cell and RT source positions will stay fixed.', '', '', {confirmation:true,confirmLabel:'Replan qPCR',cancelLabel:'Keep current layout'});
-    if(confirmed == null){select.value = previous;return;}
-    const replanned = LayoutPlanner.replanCoverage(existing,coverage);
-    state.manualPlan = replanned;
-    state.manualInputKey = JSON.stringify(plannedInputs());
-    calculate();
-  } catch(error){select.value = previous;showToast(escHtml(error.message),'err');}
-  finally {select.disabled = false;}
-}
+function changeAssayCoverage(){ autoCalc(true); }
 
 const PLANNER_FIELDS = ['cell_format','bio_rep','ref_gene_input','lysis_kit','lysis_vol','rt_kit','rt_format','rt_vol','lysate_vol','dead_vol','qpcr_format','tech_rep','qpcr_vol','tmpl_vol','fwd_primer_vol','rev_primer_vol','cell_start_well','rt_start_well','qpcr_start_well','planner_cell_orientation','cell_pipette','qpcr_pipette','planner_channels','planner_rt_axis','planner_qpcr_axis','planner_preference','planner_coverage','planner_controls','planner_extra_rt','planner_rt_residual','planner_lysis_residual','planner_tip_capacity'];
 function exportConfigJSON(){
-  if(state.plateEdit?.dirty){showToast('Apply or Reset the plate draft before saving the configuration.','warn');return;}
-  const fields = Object.fromEntries(PLANNER_FIELDS.map(id => { const element = document.getElementById(id); return [id,element.type === 'checkbox' ? element.checked : element.value]; }));
-  const config = {meta:{app:'cells-to-ct-designer',version:'3.0',exportDate:new Date().toISOString()}, fields, sampleInputText:state.sampleInputText, ntcSelections:[...state.ntcSelections], ntcBoxes:state.ntcBoxes, targets:state.targets, refGenes:state.refGenes, sampleTargetOverrides:state.sampleTargetOverrides, dnase:state.dnase, cellPlateLayout:state.cellPlateLayout, rtPlateLayout:state.rtPlateLayout, qpcrCustomLayouts:state.qpcrCustomLayouts, manualPlan:state.manualPlan || null, manualInputKey:state.manualInputKey || null};
-  config.plateLocks = {...state.plateLocks};
-  config.simulatorDeviceSettings = pipettingSimulatorView?.getDeviceSettings() || null;
-  downloadText('Cells_to_CT_Config.json',JSON.stringify(config,null,2),'application/json;charset=utf-8');
+  const recovering = !document.getElementById('restore_error').hidden;
+  const name = recovering ? 'Cells_to_CT_Current_Settings_NOT_RESTORED.json' : 'Cells_to_CT_Config.json';
+  if(recovering) showToast('Exporting current settings only, not the original saved design.','warn');
+  downloadText(name,JSON.stringify(buildConfigSnapshot(),null,2),'application/json;charset=utf-8');
 }
 function applyPlannerConfig(config){
   if(config?.meta?.app !== 'cells-to-ct-designer' || config.meta.version !== '3.0') throw new Error('This planner requires a version 3 configuration. Older layouts need explicit source-identity migration; no settings were changed.');
   const simulatorDeviceSettings = PipettingPlanAdapter.normalizeDeviceSettings(config.simulatorDeviceSettings);
   config = {...config,fields:{planner_cell_orientation:'columns',...config.fields}};
   if(config.plateLocks && (typeof config.plateLocks !== 'object' || Array.isArray(config.plateLocks) || Object.values(config.plateLocks).some(value => typeof value !== 'boolean'))) throw new Error('Invalid plate lock state.');
-  if(!config.fields || !Array.isArray(config.ntcBoxes) || !Array.isArray(config.targets) || !Array.isArray(config.refGenes) || !Array.isArray(config.ntcSelections)) throw new Error('Configuration is missing required sample or assay data.');
+  if(typeof config.sampleInputText !== 'string' || !Array.isArray(config.ntcBoxes) || !Array.isArray(config.targets) || !Array.isArray(config.refGenes) || !Array.isArray(config.ntcSelections)) throw new Error('Configuration is missing required sample or assay data.');
+  if(config.editedFields != null && !Array.isArray(config.editedFields)) throw new Error('Invalid edited field list.');
+  if(config.dnase != null && typeof config.dnase !== 'boolean') throw new Error('Invalid checkbox setting.');
   config.ntcBoxes.forEach(box => { if(typeof box.id !== 'string' || typeof box.ntcName !== 'string' || !Array.isArray(box.samples) || box.samples.some(name => typeof name !== 'string')) throw new Error('Invalid control cluster.'); });
   config.targets.forEach(target => { if(typeof target.name !== 'string' || !Array.isArray(target.primers) || target.primers.some(name => typeof name !== 'string')) throw new Error('Invalid target assay list.'); });
   for(const id of PLANNER_FIELDS){
@@ -3076,38 +3543,84 @@ function applyPlannerConfig(config){
     if(element.tagName === 'SELECT' && ![...element.options].some(option => option.value === value)) throw new Error(`Unsupported selection: ${id}`);
   }
   const oldFields = Object.fromEntries(PLANNER_FIELDS.map(id => {const element=document.getElementById(id); return [id,element.type === 'checkbox' ? element.checked : element.value];}));
+  const previousOverrides = _prepNOverride;
+  const previousEdited = PLANNER_FIELDS.filter(id => document.getElementById(id)._userEdited);
+  const edited = config.editedFields ?? ['rt_format','qpcr_format','lysis_vol','tech_rep'];
   const previous = { ...state };
+  let refreshingControls = false;
   try {
     for(const id of PLANNER_FIELDS){ const element = document.getElementById(id); if(element.type === 'checkbox') element.checked = config.fields[id]; else element.value = config.fields[id]; }
-    Object.assign(state,{sampleInputText:config.sampleInputText,ntcSelections:new Set(config.ntcSelections),ntcBoxes:config.ntcBoxes,targets:config.targets,refGenes:config.refGenes,sampleTargetOverrides:config.sampleTargetOverrides || {},dnase:config.dnase !== false,lysisKit:config.fields.lysis_kit,rtKit:config.fields.rt_kit,cellPlateLayout:config.cellPlateLayout || null,rtPlateLayout:config.rtPlateLayout || null,qpcrCustomLayouts:config.qpcrCustomLayouts || {},manualPlan:null,manualInputKey:null,plateEdit:null,plateLocks:config.plateLocks || {}});
-    const preview = LayoutPlanner.plan(plannedInputs());
+    Object.assign(state,{sampleInputText:config.sampleInputText,ntcSelections:new Set(config.ntcSelections),ntcUserDeselected:new Set(config.ntcUserDeselected || []),ntcBoxes:config.ntcBoxes,targets:config.targets,refGenes:config.refGenes,sampleTargetOverrides:config.sampleTargetOverrides || {},dnase:config.dnase !== false,lysisKit:config.fields.lysis_kit,rtKit:config.fields.rt_kit,cellPlateLayout:config.cellPlateLayout || null,rtPlateLayout:config.rtPlateLayout || null,qpcrCustomLayouts:config.qpcrCustomLayouts || {},manualPlan:null,manualInputKey:null,plateEdit:null,plateLocks:config.plateLocks || {}});
+    state.plan = null;
+    state.planInputKey = null;
+    state.calc = null;
     if(config.manualPlan){
+      const storedInputs = JSON.parse(config.manualInputKey);
+      const preview = LayoutPlanner.plan(storedInputs);
       const expected = preview.qpcrReactions.map(item => item.id).sort().join('|');
       const actualAll = (config.manualPlan.allQpcrReactions || config.manualPlan.qpcrReactions)?.map(item => item.id).sort().join('|');
-      const storedInputs = JSON.parse(config.manualInputKey);
       for(const key of ['mixMode','mixSource','discardVolume','mixResidual','sourceCapacity','optimizeMixSources']) delete storedInputs[key];
       const currentInputs = plannedInputs();
       if(storedInputs.cellOrientation == null) storedInputs.cellOrientation = 'columns';
       const matchingInputs = Object.keys(currentInputs).every(key => JSON.stringify(storedInputs[key]) === JSON.stringify(currentInputs[key])) && Object.keys(storedInputs).every(key => key in currentInputs);
-      if(expected !== actualAll || !matchingInputs) throw new Error('Manual layout does not match the configuration demand.');
-      const anchor = config.manualPlan.qpcrReactions[0]?.wellRef || config.manualPlan.rtReactions?.[0]?.wellRef || config.manualPlan.samples?.[0]?.wellRef;
-      state.manualPlan = anchor ? LayoutPlanner.move(config.manualPlan,anchor.plateId,[{r:anchor.row,c:anchor.col}],0,0) : config.manualPlan;
-      state.manualInputKey = JSON.stringify(currentInputs);
+      if(expected !== actualAll) throw new Error('Manual layout does not match the configuration demand.');
+      const saved = config.manualPlan;
+      const plateIds = [...saved.cellPlates,...saved.rtPlates,...saved.qpcrPlates].map(plate => [plate.id,true]);
+      if(config.draftPlateId != null && !plateIds.some(([id]) => id === config.draftPlateId)) throw new Error('Unknown saved draft plate.');
+      state.manualPlan = LayoutPlanner.preserveLockedPlates(preview,saved,Object.fromEntries(plateIds));
+      state.manualInputKey = JSON.stringify(matchingInputs ? currentInputs : storedInputs);
     }
-    document.getElementById('sample_batch_input').value = state.sampleInputText;
-    renderNTCSelect(state.sampleInputText.split(',').map(name => name.trim()).filter(Boolean)); renderNTCBoxesUI(); renderTargetsUI(); calculate();
+    _prepNOverride = config.prepNOverride && typeof config.prepNOverride === 'object' ? {...config.prepNOverride} : {};
+    for(const id of PLANNER_FIELDS) document.getElementById(id)._userEdited = edited.includes(id);
+    refreshingControls = true;
+    refreshConfigControls();
+    const calculated = calculate(config.draftPlateId);
     pipettingSimulatorView?.setDeviceSettings(simulatorDeviceSettings);
+    if(!calculated) return state.plan ? 'layout-only' : 'settings-only';
+    const staged = [...state.plan.cellPlates,...state.plan.rtPlates,...state.plan.qpcrPlates].some(plate => plate.staged?.length);
+    return staged || state.calc.warnings.some(entry => entry.type === 'err') ? 'review' : 'restored';
   } catch(error){
-    for(const id of PLANNER_FIELDS){const element=document.getElementById(id); if(element.type === 'checkbox') element.checked=oldFields[id]; else element.value=oldFields[id];}
+    for(const id of PLANNER_FIELDS){const element=document.getElementById(id); if(element.type === 'checkbox') element.checked=oldFields[id]; else element.value=oldFields[id]; element._userEdited=previousEdited.includes(id);}
+    _prepNOverride = previousOverrides;
     Object.assign(state,previous);
+    if(refreshingControls) refreshConfigControls();
     throw error;
+  }
+}
+function refreshConfigControls(){
+  document.getElementById('sample_batch_input').value = state.sampleInputText;
+  document.getElementById('dnase_chk').checked = state.dnase;
+  onLysisKitChange(true);
+  onRTKitChange(true);
+  updateQPCRH2ODisplay();
+  renderNTCSelect(state.sampleInputText.split(',').map(name => name.trim()).filter(Boolean));
+  renderNTCBoxesUI();
+  renderTargetsUI();
+}
+function restoreConfiguration(text){
+  const status = applyPlannerConfig(JSON.parse(text));
+  showRecovery(null);
+  document.getElementById('ready_notice').hidden = status === 'settings-only';
+  document.getElementById('settings_only_notice').style.display = status === 'settings-only' ? '' : 'none';
+  if(status === 'settings-only'){
+    showToast('Settings loaded, but no layout was generated. Check the errors before continuing.','warn');
+  } else if(status === 'layout-only'){
+    showToast('Saved layout loaded, but recalculation failed. Review the settings.','warn');
+  } else if(status === 'review'){
+    showToast('Layout loaded with unresolved issues. Review the validation summary.','warn');
+  } else {
+    showToast('Design restored.','ok');
   }
 }
 function importConfigJSON(event){
   const file = event.target.files?.[0];
   if(!file) return;
   const reader = new FileReader();
-  reader.onload = () => {try {applyPlannerConfig(JSON.parse(reader.result)); showToast('Planner configuration restored.','ok');} catch(error){showToast(escHtml(error.message),'err');}};
+  reader.onload = () => {
+    try { restoreConfiguration(reader.result); }
+    catch(error){ showToast(`Configuration not imported: ${escHtml(error.message)}`,'err'); }
+  };
+  reader.onerror = () => showToast(`Could not read ${escHtml(file.name)}. Check file access and try again.`,'err');
   reader.readAsText(file); event.target.value = '';
 }
 
@@ -3212,11 +3725,12 @@ let state = {
   bioRep: 4,
   sampleInputText: 'siNTC-Thermo, siPTEN-Thermo, siEGFR-Thermo, siNTC-Dharma, siAKT-Dharma, siMYC-Dharma',
   ntcSelections: new Set(['siNTC-Thermo', 'siNTC-Dharma']),
+  ntcUserDeselected: new Set(),
   ntcBoxes: [], // [{ id, ntcName, tag, samples: [] }]
   refGenes: ['RPLP0'],
   targets: [], // [{ id, name, primers: [ 'PTEN-P1', 'PTEN-P2' ], userEdited: false }]
   sampleTargetOverrides: {}, // { [sampleName]: ['FNIP2'] }
-  groups: [],  // flattened groups [{ name, isNTC, boxId, targetName }]
+  groups: [],  // flattened groups [{ name, isNTC, boxId }]
 
   // Chemistry & Kits
   lysisKit: 'hepato', // 'hepato' | 'standard'
@@ -3225,45 +3739,36 @@ let state = {
   rtKit: 'superscript', // 'superscript' | 'standard'
   rtVol: 25,
   lysateVol: 2.5,
-  negrt: false,
-  negrtWells: 1,
   deadPct: 50,
 
-  // qPCR Setup
+  // Plate Setup
   qpcrFormat: 384,
-  qpcrLayoutMode: 'banded', // 'banded' | 'interleaved' | 'column-per-group'
   techRep: 1, // default 1
   rtFormat: 384, // 96 | 384
-  rtTransferMode: 'compact', // 'compact' | 'skip_row' | 'direct' | 'transpose'
-  hkSeparatePlate: false,
-  ntcChecked: false,
-  ntcWells: 1,
   cellStartWell: '0',
-  rtStartWell: 'A1',
-  qpcrStartWell: 'A1',
-  stdTR384: 'adj',
-  stdTR96: 'row',
-
+  rtStartWell: 'B2',
+  qpcrStartWell: 'B2',
   qpcrVol: 10,
   tmplVol: 2,
   fwdPrimerVol: 0.25,
   revPrimerVol: 0.25,
 
-  activeQpcrPlateIndex: 0,
-  qpcrCustomLayouts: {},   // { [plateIndex]: { sampleData, primerData } }
-
   calc: null,
+  plan: null,
+  planInputKey: null,
   cellPlateLayout: null,
-  rtPlateLayout: null,
-  qpcrCustomLayout: null,
-  plateUnsaved: { cell: false, rt: false, qpcr: false }
+  plateLocks: {},
+  plateEdit: null,
+  manualPlan: null,
+  manualInputKey: null
 };
 
 // ==================== DOM HELPERS ====================
 function v(id){ const el = document.getElementById(id); return el ? (parseFloat(el.value)||0) : 0; }
 function vi(id){ const el = document.getElementById(id); return el ? (parseInt(el.value)||0) : 0; }
 function vs(id){ const el = document.getElementById(id); return el ? el.value : ''; }
-function escHtml(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function escHtml(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+function escAttr(s){ return escHtml(s); }
 function fmtN(n, d=2){ return isFinite(n) ? (+n.toFixed(d)).toString() : '-'; }
 function prepFmt(vol){ const val = Math.ceil(vol * 10) / 10; return Number.isInteger(val) ? String(val) : fmtN(val, 1); }
 function prep(vol){ return prepFmt(vol); }
@@ -3402,20 +3907,20 @@ function toggleCard(n){
 // ==================== TAG & NTC EXTRACTION ====================
 function isNTCName(name){
   if(!name) return false;
-  return /^(si[-_]?NTC|si[-_]?NC|NTC|NC|neg(?:ative)?[-_]?ctrl?|neg(?:ative)?[-_]?control|scramble[d]?|mock|empty[-_]?vector)/i.test(name.trim());
+  return /^(si[-_]?NTC|si[-_]?NC|NTC|NC|neg(?:ative)?[-_]?ctrl?|neg(?:ative)?[-_]?control|scramble[d]?|mock|empty[-_]?vector)(?=$|[-_])/i.test(name.trim());
 }
 
 function extractTag(name){
   if(!name) return '';
   const trimmed = name.trim();
-  // Check suffix after '-' or '_'
+  // Check suffix after '-' or '_' (skip short numeric/letter replicate indices like -1, -6, -A)
   const m = trimmed.match(/[-_]([A-Za-z0-9]+)$/);
-  if(m && !/^(1|2|3|4|5|A|B|C)$/i.test(m[1])){
+  if(m && !/^(?:[0-9]+|[A-Za-z])$/i.test(m[1])){
     return m[1];
   }
-  // Check prefix before '-' or '_' (if not si/sh)
+  // Check prefix before '-' or '_' (only for control prefixes like Thermo-siNTC, not siIL-6)
   const mPref = trimmed.match(/^([A-Za-z0-9]+)[-_]/);
-  if(mPref && !/^(si|sh|miR)$/i.test(mPref[1])){
+  if(mPref && !/^(?:si|sh|miR)/i.test(mPref[1])){
     return mPref[1];
   }
   return '';
@@ -3449,8 +3954,9 @@ function deriveTargetsFromSample(name, ntcTag){
   const targets = [];
   parts.forEach(part => {
     let clean = part.trim();
-    // Strip common siRNA/shRNA/CRISPR prefixes
-    clean = clean.replace(/^(si|sh(?:rna)?|OE[-_]?|over[-_]?|KO[-_]?|CRISPR[-_]?)/i, '');
+    // Conservative prefix stripping: only strip lowercase si/sh (or explicit si-/sh-/shRNA-/OE-/KO-/CRISPR-) so SIRT1/SHH stay intact
+    clean = clean.replace(/^(?:si[-_]?|sh(?:rna)?[-_]?)(?=[A-Z0-9])/ , '');
+    clean = clean.replace(/^(?:shRNA|OE|over|KO|CRISPR)[-_]/i, '');
 
     // Strip known vendor and NTC tags (e.g. -Thermo, _Thermo, -Dharma)
     activeTags.forEach(tag => {
@@ -3462,8 +3968,8 @@ function deriveTargetsFromSample(name, ntcTag){
     // Also strip generic batch patterns: -batch\d*, -plate\d*, -vendor\d*
     clean = clean.replace(/[-_](batch|plate|vendor|pool|set)\d*/ig, '');
 
-    // Strip trailing sequence index: -1, _1, -A, _A (unless target itself is short)
-    clean = clean.replace(/[-_]([0-9]+|[A-Za-z])$/, '');
+    // Conservative replicate stripping: only strip explicit _repN / #N / _N (not hyphenated gene symbols like IL-6 or HLA-A)
+    clean = clean.replace(/(?:_rep\d+|#\d+|_[1-9]\d*)$/i, '');
     clean = clean.replace(/^[-_]+|[-_]+$/g, '').trim();
 
     if(clean && !targets.includes(clean)){
@@ -3517,10 +4023,23 @@ function onSampleBatchInput(){
   const raw = vs('sample_batch_input');
   state.sampleInputText = raw;
   const names = raw.split(',').map(n => n.trim()).filter(n => n);
+  const nameSet = new Set(names);
 
-  // Auto-detect NTC candidates
+  // Prune stale selections for removed samples and respect explicit user deselections
+  for(const sel of [...state.ntcSelections]){
+    if(!nameSet.has(sel)) state.ntcSelections.delete(sel);
+  }
+  if(state.ntcUserDeselected){
+    for(const desel of [...state.ntcUserDeselected]){
+      if(!nameSet.has(desel)) state.ntcUserDeselected.delete(desel);
+    }
+  } else {
+    state.ntcUserDeselected = new Set();
+  }
+
+  // Auto-detect NTC candidates unless explicitly deselected by the user
   names.forEach(name => {
-    if(isNTCName(name) && !state.ntcSelections.has(name)){
+    if(isNTCName(name) && !state.ntcSelections.has(name) && !state.ntcUserDeselected.has(name)){
       state.ntcSelections.add(name);
     }
   });
@@ -3528,7 +4047,7 @@ function onSampleBatchInput(){
   renderNTCSelect(names);
   rebuildNTCBoxes(names, true);
   rebuildTargetsFromSamples();
-  autoCalc();
+  scheduleAutoCalc(true);
 }
 
 function renderNTCSelect(names){
@@ -3584,10 +4103,13 @@ function toggleNTCDropdown(e){
 }
 
 function onNTCSelectChange(name, isChecked){
+  state.ntcUserDeselected ||= new Set();
   if(isChecked){
     state.ntcSelections.add(name);
+    state.ntcUserDeselected.delete(name);
   } else {
     state.ntcSelections.delete(name);
+    state.ntcUserDeselected.add(name);
   }
   updateNTCBtnLabel();
   const names = state.sampleInputText.split(',').map(n => n.trim()).filter(n => n);
@@ -3686,14 +4208,22 @@ function renderNTCBoxesUI(){
     // Header
     const hdr = document.createElement('div');
     hdr.className = 'ntc-box-hdr';
-    hdr.innerHTML = `
-      <div style="display:flex;align-items:center;gap:6px">
-        <span class="ntc-badge">${escHtml(box.ntcName)}</span>
-        ${box.tag ? `<span class="tag-badge">Tag: ${escHtml(box.tag)}</span>` : '<span class="tag-badge" style="background:#f1f5f9;color:#475569">General</span>'}
-        <span style="font-size:.75rem;color:var(--muted)">(${box.samples.length} samples)</span>
-      </div>
-      <button class="btn-sm" type="button" style="color:var(--err);border:none;background:transparent;cursor:pointer" title="Remove cluster" onclick="removeNTCBox('${box.id}')">×</button>
+    const leftMeta = document.createElement('div');
+    leftMeta.style.cssText = 'display:flex;align-items:center;gap:6px';
+    leftMeta.innerHTML = `
+      <span class="ntc-badge">${escHtml(box.ntcName)}</span>
+      ${box.tag ? `<span class="tag-badge">Tag: ${escHtml(box.tag)}</span>` : '<span class="tag-badge" style="background:#f1f5f9;color:#475569">General</span>'}
+      <span style="font-size:.75rem;color:var(--muted)">(${box.samples.length} samples)</span>
     `;
+    const rmBoxBtn = document.createElement('button');
+    rmBoxBtn.className = 'btn-sm';
+    rmBoxBtn.type = 'button';
+    rmBoxBtn.style.cssText = 'color:var(--err);border:none;background:transparent;cursor:pointer';
+    rmBoxBtn.title = 'Remove cluster';
+    rmBoxBtn.textContent = '×';
+    rmBoxBtn.onclick = () => removeNTCBox(box.id);
+    hdr.appendChild(leftMeta);
+    hdr.appendChild(rmBoxBtn);
     boxEl.appendChild(hdr);
 
     // Samples list
@@ -3708,12 +4238,31 @@ function renderNTCBoxesUI(){
         pill.className = 'sample-pill';
         pill.setAttribute('draggable', 'true');
         const targetNames = deriveTargetsFromSample(sName, box.tag);
-        pill.innerHTML = `
-          <span class="sample-pill-grip" title="Drag to move to another NTC cluster">⋮⋮</span>
-          <span>${escHtml(sName)}</span>
-          <span style="font-size:.7rem;color:var(--brand);opacity:.85;cursor:pointer;text-decoration:underline dotted" title="Click to specify/override target gene for this sample" onclick="overrideSampleTarget('${escHtml(sName)}')">(${escHtml(targetNames.join(', '))})</span>
-          <span class="sample-pill-del" title="Remove from this cluster" onclick="removeSampleFromBox('${box.id}', ${sIdx})">×</span>
-        `;
+
+        const grip = document.createElement('span');
+        grip.className = 'sample-pill-grip';
+        grip.title = 'Drag to move to another NTC cluster';
+        grip.textContent = '⋮⋮';
+
+        const nameEl = document.createElement('span');
+        nameEl.textContent = sName;
+
+        const tgtEl = document.createElement('span');
+        tgtEl.style.cssText = 'font-size:.7rem;color:var(--brand);opacity:.85;cursor:pointer;text-decoration:underline dotted';
+        tgtEl.title = 'Click to specify/override target gene for this sample';
+        tgtEl.textContent = `(${targetNames.join(', ')})`;
+        tgtEl.onclick = () => overrideSampleTarget(sName);
+
+        const delEl = document.createElement('span');
+        delEl.className = 'sample-pill-del';
+        delEl.title = 'Remove from this cluster';
+        delEl.textContent = '×';
+        delEl.onclick = () => removeSampleFromBox(box.id, sIdx);
+
+        pill.appendChild(grip);
+        pill.appendChild(nameEl);
+        pill.appendChild(tgtEl);
+        pill.appendChild(delEl);
 
         pill.addEventListener('dragstart', e => {
           pill.classList.add('dragging');
@@ -3972,13 +4521,13 @@ function onRefGeneChange(){
 }
 
 // ==================== STEP 3: KITS & DYNAMIC VOLUMES ====================
-function onLysisKitChange(){
+function onLysisKitChange(restoring = false){
   const kit = vs('lysis_kit');
   state.lysisKit = kit;
   const lVolEl = document.getElementById('lysis_vol');
   const fmt = vi('cell_format') || 384;
   const defaultVol = (fmt === 384 ? 20 : 50);
-  if(lVolEl && !lVolEl._userEdited){
+  if(!restoring && lVolEl && !lVolEl._userEdited){
     lVolEl.value = defaultVol;
   }
   const helper = document.getElementById('lysis_helper');
@@ -3995,14 +4544,14 @@ function onLysisKitChange(){
       helper.title = 'Standard Cells-to-CT Lysis: Lysis Buffer 1× + DNase I (1:100) mix 5 min, then add Stop Solution (1:10) for 2 min.';
     }
   }
-  autoCalc();
+  if(!restoring) autoCalc();
 }
 
-function onRTKitChange(){
+function onRTKitChange(restoring = false){
   const kit = vs('rt_kit');
   state.rtKit = kit;
-  const rtVolEl = document.getElementById('rt_vol');
-  const lysVolEl = document.getElementById('lysate_vol');
+  const rtVolEl = restoring ? null : document.getElementById('rt_vol');
+  const lysVolEl = restoring ? null : document.getElementById('lysate_vol');
   const helper = document.getElementById('rt_helper');
 
   if(kit === 'superscript'){
@@ -4019,7 +4568,7 @@ function onRTKitChange(){
     }
   }
   updateRTH2ODisplay();
-  autoCalc();
+  if(!restoring) autoCalc();
 }
 
 function onRTVolInput(){
@@ -4082,80 +4631,6 @@ function updateQPCRH2ODisplay(){
 }
 
 function setDNase(val){ state.dnase = val; autoCalc(true); }
-function setNegRT(val){
-  state.negrt = val;
-  const f = document.getElementById('negrt_qpcr_field');
-  if(f) f.style.display = val ? '' : 'none';
-  autoCalc(true);
-}
-function setHKSeparate(val){ state.hkSeparatePlate = val; autoCalc(true); }
-function setQpcrLayoutMode(val){
-  state.qpcrLayoutMode = val;
-  autoCalc(true);
-}
-function setRtTransferMode(val){
-  state.rtTransferMode = val;
-  state.rtPlateLayout = null;
-  clearPlateSelection('rt');
-  autoCalc(true);
-}
-
-function updateRtTransferOptions(){
-  const cellFmt = vi('cell_format') || state.cellFormat || 384;
-  const rtFmt = vi('rt_format') || state.rtFormat || 384;
-  const select = document.getElementById('rt_transfer_mode');
-  const helper = document.getElementById('rt_transfer_helper');
-  if(!select) return;
-
-  const curVal = state.rtTransferMode || select.value || 'compact';
-  let options = [];
-  let helperText = '';
-
-  if(cellFmt === 384 && rtFmt === 384){
-    options = [
-      { value: 'compact', label: '可调间距枪 (4.5mm 紧凑连续 - 推荐)' },
-      { value: 'skip_row', label: '普通 96 枪 (两枪吸横列 ➔ 1空3空5空2空4空6，为下级qPCR争取1枪直打)' },
-      { value: 'direct', label: '原位直打 (1:1 同坐标复制)' },
-      { value: 'transpose', label: '横铺竖打转置 (Cell横行 -> RT竖列)' }
-    ];
-    helperText = `Cell 384 -> RT 384 横向移液策略：
-• 普通96枪(推荐跳列): 384孔板横向列多。排枪横吸第1枪吸奇数列(1, 3, 5)，第2枪吸偶数列(2, 4, 6)。在避开外圈的前提下，打入RT板横向跳列：1空3空5空2空4空6！使下游RT->qPCR排枪横吸1枪全部带走！若样本>11超过容量，自动回退为紧凑两枪法。
-• 可调间距枪: 设为4.5mm连续打入紧密列。
-• 原位直打: 1:1同坐标镜像复制。`;
-  } else if(cellFmt === 96 && rtFmt === 384){
-    options = [
-      { value: 'compact', label: '可调间距枪 (9mm吸 ➔ 缩至4.5mm打入连续行 A–D - 推荐)' },
-      { value: 'skip_row', label: '普通 96 枪 (两枪吸横列 ➔ 1空3空5空2空4空6，为下级qPCR争取1枪直打)' },
-      { value: 'transpose', label: '横铺竖打转置 (96横行 -> 384竖列)' }
-    ];
-    helperText = `Cell 96 -> RT 384 (规格压缩)：
-• 可调间距枪(推荐): 9mm吸取，缩至4.5mm打入384 RT板连续行(A-D)。
-• 普通96枪(跳孔转板): 考虑最外圈留空，两枪转入横向奇数位(1空3空5空2空4空6)，使下级qPCR可1枪直打。`;
-  } else if(cellFmt === 384 && rtFmt === 96){
-    options = [
-      { value: 'compact', label: '可调间距枪 (4.5mm吸 -> 扩至9.0mm打入 96 RT - 推荐)' },
-      { value: 'skip_row', label: '普通 96 枪 (384隔行9mm吸 -> 1:1 打入 96 RT)' },
-      { value: 'transpose', label: '横铺竖打转置 (384横行 -> 96竖列)' }
-    ];
-    helperText = `Cell 384 -> RT 96:
-• 可调间距枪(推荐): 4.5mm吸连续4孔，拉宽至9mm打入96 RT板(A-D)。
-• 普通96枪: 384 Cell需预先按9mm隔行种板。`;
-  } else {
-    // 96 -> 96
-    options = [
-      { value: 'compact', label: '标准 96 枪 (1:1 直接对应 - 推荐)' },
-      { value: 'transpose', label: 'Row-to-Column Transpose' }
-    ];
-    helperText = 'Cell 96 -> RT 96: 两块板同规格9.0mm间距，标准96排枪整列吸整列打。';
-  }
-
-  select.innerHTML = options.map(opt => `<option value="${opt.value}"${opt.value === curVal ? ' selected' : ''}>${opt.label}</option>`).join('');
-  if(!options.some(o => o.value === curVal)){
-    select.value = options[0].value;
-    state.rtTransferMode = options[0].value;
-  }
-  if(helper) helper.title = helperText;
-}
 
 function onFormatChange(){
   const fmt = vi('cell_format');
@@ -4173,9 +4648,9 @@ function onFormatChange(){
   if(qpcrFmt && !qpcrFmt._userEdited){
     qpcrFmt.value = fmt;
     state.qpcrFormat = fmt;
-    onQpcrFormatChange();
+    onQpcrFormatChange(false);
+    return;
   }
-  updateRtTransferOptions();
   autoCalc(true);
 }
 
@@ -4184,11 +4659,11 @@ function onRtFormatChange(){
   state.rtFormat = fmt;
   const rtFmtEl = document.getElementById('rt_format');
   if(rtFmtEl) rtFmtEl._userEdited = true;
-  updateRtTransferOptions();
   autoCalc(true);
 }
 
-function onQpcrFormatChange(){
+function onQpcrFormatChange(userEdited = true){
+  if(userEdited) document.getElementById('qpcr_format')._userEdited = true;
   const fmt = vi('qpcr_format');
   state.qpcrFormat = fmt;
   const qVol = document.getElementById('qpcr_vol');
@@ -4201,33 +4676,23 @@ function onQpcrFormatChange(){
 function autoCalc(isStructural = false){
   updateRTH2ODisplay();
   updateQPCRH2ODisplay();
-
-  // If structural parameters changed (groups, bioRep, format, layout mode),
-  // reset manual drag overrides so plates dynamically regenerate fresh to match the new settings!
   if(isStructural){
-    state.plateUnsaved = { cell: false, rt: false, qpcr: false };
+    // Structural edits reset only non-locked transient UI state
+    _prepNOverride = {};
   }
-
-  // Live recalculate and re-render everything
   calculate();
 }
 
-// ==================== PHYSICAL PIPETTING & LAYOUT GENERATORS ====================
-function doesGroupTestPrimer(g, p){
-  if(p.isRef) return true;
-  const tgtName = (p.targetName || '').toLowerCase().trim();
-  if(!tgtName) return false;
-  if(g.targets && g.targets.some(t => t.toLowerCase().trim() === tgtName)) return true;
-  if((g.targetName || '').toLowerCase().trim() === tgtName) return true;
-  return false;
-}
-
-// 1. Banded Layout (Continuous rows per primer, samples across columns with horizontal block wrapping)
 function renderPlateMapValidation(){
   const banner = document.getElementById('platemap_validation');
   if(!banner) return;
-  banner.hidden = !state.plan || !state.calc;
+  banner.hidden = !state.plan;
   if(banner.hidden) return;
+  if(!state.calc){
+    banner.dataset.status = 'blocked';
+    banner.textContent = 'Saved layout only. Correct the current settings before using calculated volumes.';
+    return;
+  }
   const pending = state.plateEdit?.dirty || state.validatedInputFingerprint !== pipettingInputFingerprint();
   const errors = state.calc.warnings.filter(entry => entry.type === 'err');
   const warnings = state.calc.warnings.filter(entry => entry.type === 'warn');
@@ -4235,7 +4700,7 @@ function renderPlateMapValidation(){
   if(staged) errors.push({text:`${staged} wells remain in staging. Restore them to the plates and apply the layout before using calculated volumes.`});
   if(pending){
     banner.dataset.status = 'pending';
-    banner.textContent = 'Design validation pending. Apply or reset plate edits and recalculate after changing settings before using calculated volumes.';
+    banner.textContent = 'Validation pending. Downloads save the displayed layout. Check settings and apply or reset edits before using calculated volumes.';
   } else if(errors.length){
     banner.dataset.status = 'blocked';
     banner.textContent = `Design validation failed. Do not use calculated volumes until these errors are resolved: ${errors.map(entry => entry.text).join(' ')}`;
@@ -4262,7 +4727,7 @@ function renderOutput(){
     const d = document.createElement('div');
     d.className = w.type === 'err' ? 'err-box' : w.type === 'info' ? 'info-box' : 'warn-box';
     const prefix = w.type==='err' ? '<b>[Error]</b> ' : w.type==='info' ? '<b>[Info]</b> ' : '<b>[Warning]</b> ';
-    d.innerHTML = `<span>${prefix}</span><span>${w.text}</span>`;
+    d.innerHTML = `<span>${prefix}</span><span>${escHtml(w.text)}</span>`;
     wWrap.appendChild(d);
   });
 
@@ -4270,7 +4735,7 @@ function renderOutput(){
   renderCellPlate();
   renderRTPlate();
   renderQPCRPlate();
-  renderPipettingSimulator(c.plan);
+  if(!state.plateEdit) renderPipettingSimulator(c.plan);
 }
 
 // ==================== PROTOCOL TABLES ====================
@@ -4281,9 +4746,10 @@ function renderReagentProtocol(c){
     return `<tr${cls?` class="${cls}"`:''}${puAttr}>${cells.map((x,i)=>`<td${i>0?(i===cells.length-1&&pu!=null?' class="num-cell prep-cell"':' class="num-cell"'):''}>${x}</td>`).join('')}</tr>`;
   };
 
-  const _prepN   = Math.ceil(c.lysisWells   * (1 + c.deadPct/100));
-  const _rtPrepN = Math.ceil(c.rtPlateTotal * (1 + c.deadPct/100));
-  const _qpPrepN = Math.ceil(c.baseMixTotal / c.baseMixPerWell);
+  const _prepN   = c.prepN_lysis ?? Math.ceil(c.lysisWells   * (1 + c.deadPct/100));
+  const _rtPrepN = c.prepN_rt    ?? Math.ceil(c.rtPlateTotal * (1 + c.deadPct/100));
+  const _qpPrepN = c.prepN_bm    ?? Math.ceil(c.baseMixTotal / c.baseMixPerWell);
+  const _tgtPrepN = c.prepN_target ?? _qpPrepN;
 
   const hdrLysis = `<thead><tr><th>Reagent (µL)</th><th class="num-cell">Per Well</th><th class="num-cell">Need - ${c.lysisWells}×</th><th class="num-cell">Prepare - <input type="number" class="prepn-input" data-key="lysis" value="${_prepN}" min="1" step="1" oninput="updatePrepN(this)">×</th></tr></thead>`;
   const hdrRT    = `<thead><tr><th>Reagent (µL)</th><th class="num-cell">Per Rxn</th><th class="num-cell">Need - ${c.rtPlateTotal}×</th><th class="num-cell">Prepare - <input type="number" class="prepn-input" data-key="rt" value="${_rtPrepN}" min="1" step="1" oninput="updatePrepN(this)">×</th></tr></thead>`;
@@ -4300,7 +4766,7 @@ function renderReagentProtocol(c){
     const bodyLysis = row(['HepatoExpress™ Lysis Solution', fmtN(lSolPu), fmtN(lSolPu*c.lysisWells,1), prep(c.hepatoLysisSol_prep)], '', lSolPu)
                     + row(['Express ezDNase™ Enzyme', fmtN(ezPu), fmtN(ezPu*c.lysisWells,1), prep(c.hepatoEzDNase_prep)], '', ezPu)
                     + row(['HepatoExpress™ LysisGuard™', fmtN(guardPu), fmtN(guardPu*c.lysisWells,1), prep(c.hepatoLysisGuard_prep)], '', guardPu)
-                    + row(['→ Lysis Cocktail (Total)', fmtN(c.lysisVol), fmtN(c.lysisVol*c.lysisWells,1), prep(c.lysisVol*c.lysisWells*(1+c.deadPct/100))], 'total-row', c.lysisVol);
+                    + row(['→ Lysis Cocktail (Total)', fmtN(c.lysisVol), fmtN(c.lysisVol*c.lysisWells,1), prep(c.lysisVol*_prepN)], 'total-row', c.lysisVol);
     html += `<li>Prepare <strong>Lysis Cocktail</strong>${tbl(hdrLysis, bodyLysis)}</li>
     <li>Aspirate media, add <strong>${fmtN(c.lysisVol)} µL</strong> Lysis Cocktail per well.</li>
     <li>Place on orbital shaker and shake vigorously for <strong>10 minutes at 800–1200 rpm</strong> at room temperature. <em>(No Stop Solution required)</em></li>`;
@@ -4308,7 +4774,7 @@ function renderReagentProtocol(c){
     const dnasePu = c.lysisVol / 100, stopPu = c.lysisVol / 10;
     const bodyLysis = row(['Lysis Buffer 1×', fmtN(c.lysisVol), fmtN(c.lysisVol*c.lysisWells,1), prep(c.lysisBuffer_prep)], '', c.lysisVol)
                     + row(['DNase I (1:100)', fmtN(dnasePu), fmtN(dnasePu*c.lysisWells,1), prep(c.dnaseI_prep)], '', dnasePu)
-                    + row(['→ Lysis Solution', fmtN(c.lysisVol), fmtN(c.lysisVol*c.lysisWells,1), prep(c.lysisVol*c.lysisWells*(1+c.deadPct/100))], 'total-row', c.lysisVol);
+                    + row(['→ Lysis Solution', fmtN(c.lysisVol), fmtN(c.lysisVol*c.lysisWells,1), prep(c.lysisVol*_prepN)], 'total-row', c.lysisVol);
     const bodyStop = row(['Stop Solution', fmtN(stopPu), fmtN(stopPu*c.lysisWells,1), prep(c.stopSol_prep)], '', stopPu);
     html += `<li>Prepare <strong>Lysis Solution</strong>${tbl(hdrLysis, bodyLysis)}</li>
     <li>Add <strong>${fmtN(c.lysisVol)} µL</strong> Lysis Solution → incubate <strong>5 min at RT</strong>.</li>
@@ -4365,7 +4831,7 @@ function renderReagentProtocol(c){
   let targetRows = '';
   c.primers_prep.forEach(p => {
     const tot = p.bm_aliquot + p.fwd_total + p.rev_total;
-    const prepN = Math.ceil(tot / c.nonTmplVolPerWell);
+    const prepN = p.preparedReactions != null ? Math.round(p.preparedReactions) : Math.ceil(tot / c.nonTmplVolPerWell);
     targetRows += `<tr class="target-primer-row" data-wells="${p.wellsPerTarget}" data-bm-pu="${c.baseMixPerWell}" data-fwd-pu="${c.fwdPrimerVol}" data-rev-pu="${c.revPrimerVol}">
       <td>${escHtml(p.name)}${p.isRef?' <span class="ref-label">(Ref)</span>':''}${p.targetName?` <small style="color:var(--muted)">[${escHtml(p.targetName)}]</small>`:''}</td>
       <td class="num-cell">${p.sampleWells}</td><td class="num-cell">${p.ntcWells}</td><td class="num-cell">${p.wellsPerTarget}×</td>
@@ -4380,7 +4846,7 @@ function renderReagentProtocol(c){
   <tr>
     <th rowspan="2" style="vertical-align:middle">Target Primer</th>
     <th class="num-cell" colspan="3" style="text-align:center">Wells</th>
-    <th class="num-cell" colspan="4" style="text-align:center">Volume (µL) – <input type="number" class="prepn-input" data-key="target" value="${_qpPrepN}" min="1" step="1" oninput="updatePrepN(this)">×</th>
+    <th class="num-cell" colspan="4" style="text-align:center">Volume (µL) – <input type="number" class="prepn-input" data-key="target" value="${_tgtPrepN}" min="1" step="1" oninput="updatePrepN(this)">×</th>
   </tr>
   <tr>
     <th class="num-cell">Sample</th><th class="num-cell">NTC</th><th class="num-cell">Total</th>
@@ -4404,8 +4870,27 @@ function renderReagentProtocol(c){
 
 function updatePrepN(input){
   const key = input.dataset.key;
-  const n = parseInt(input.value) || 1;
+  const n = Math.max(1, parseInt(input.value) || 1);
   _prepNOverride[key] = n;
+
+  const updateTargetRows = targetN => {
+    const c = state.calc;
+    const qpcrTotal = (c && c.qpcrTotal) ? c.qpcrTotal : 1;
+    document.querySelectorAll('tr.target-primer-row').forEach(tr => {
+      const wells = parseInt(tr.dataset.wells) || 1;
+      const bmPu = parseFloat(tr.dataset.bmPu);
+      const fwdPu = parseFloat(tr.dataset.fwdPu);
+      const revPu = parseFloat(tr.dataset.revPu);
+      const nx = (wells / qpcrTotal) * targetN;
+      const bm = bmPu * nx;
+      const fwd = fwdPu * nx;
+      const rev = revPu * nx;
+      tr.querySelector('.target-bm').textContent = prepFmt(bm);
+      tr.querySelector('.target-fwd').textContent = prepFmt(fwd);
+      tr.querySelector('.target-rev').textContent = prepFmt(rev);
+      tr.querySelector('.target-tot').textContent = `${prepFmt(bm+fwd+rev)} (${Math.round(nx)}×)`;
+    });
+  };
 
   if(key === 'lysis' || key === 'rt' || key === 'bm'){
     input.closest('table').querySelectorAll('tr[data-pu]').forEach(tr => {
@@ -4415,156 +4900,70 @@ function updatePrepN(input){
         cell.textContent = prepFmt(pu * n);
       }
     });
+    if(key === 'bm'){
+      _prepNOverride.target = n;
+      if(typeof document !== 'undefined'){
+        const targetInput = document.querySelector('.prepn-input[data-key="target"]');
+        if(targetInput) targetInput.value = n;
+        updateTargetRows(n);
+      }
+    }
   } else if(key === 'target'){
-    const c = state.calc;
-    const qpcrTotal = (c && c.qpcrTotal) ? c.qpcrTotal : 1;
-
-    document.querySelectorAll('tr.target-primer-row').forEach(tr => {
-      const wells = parseInt(tr.dataset.wells) || 1;
-      const bmPu = parseFloat(tr.dataset.bmPu);
-      const fwdPu = parseFloat(tr.dataset.fwdPu);
-      const revPu = parseFloat(tr.dataset.revPu);
-      const nx = (wells / qpcrTotal) * n;
-      const bm = bmPu * nx;
-      const fwd = fwdPu * nx;
-      const rev = revPu * nx;
-      tr.querySelector('.target-bm').textContent = prepFmt(bm);
-      tr.querySelector('.target-fwd').textContent = prepFmt(fwd);
-      tr.querySelector('.target-rev').textContent = prepFmt(rev);
-      tr.querySelector('.target-tot').textContent = `${prepFmt(bm+fwd+rev)} (${Math.round(nx)}×)`;
-    });
+    updateTargetRows(n);
   }
-}
-
-function deriveRTFromCellPlate(cellLayout, mode, r_max, c_max){
-  const rtLayout = Array.from({length: r_max}, () => Array(c_max).fill(''));
-  if(!cellLayout || !cellLayout.length) return rtLayout;
-
-  if(mode === 'direct'){
-    // 1:1 Direct copy
-    for(let r = 0; r < Math.min(r_max, cellLayout.length); r++){
-      for(let c = 0; c < Math.min(c_max, (cellLayout[r]||[]).length); c++){
-        if(cellLayout[r][c]) rtLayout[r][c] = cellLayout[r][c];
-      }
-    }
-  } else if(mode === 'skip_row'){
-    // Alternate rows (A, C, E, G...) for 9.0mm multichannel pipetting
-    for(let c = 0; c < Math.min(c_max, (cellLayout[0]||[]).length); c++){
-      let repIdx = 0;
-      for(let r = 0; r < cellLayout.length; r++){
-        if(cellLayout[r][c]){
-          const targetR = repIdx * 2;
-          if(targetR < r_max) rtLayout[targetR][c] = cellLayout[r][c];
-          repIdx++;
-        }
-      }
-    }
-  } else if(mode === 'transpose'){
-    // Row-to-column transpose
-    for(let r = 0; r < cellLayout.length; r++){
-      for(let c = 0; c < (cellLayout[r]||[]).length; c++){
-        if(cellLayout[r][c] && c < r_max && r < c_max){
-          rtLayout[c][r] = cellLayout[r][c];
-        }
-      }
-    }
-  } else {
-    // 'compact': consecutive rows down each column
-    for(let c = 0; c < Math.min(c_max, (cellLayout[0]||[]).length); c++){
-      let repIdx = 0;
-      for(let r = 0; r < cellLayout.length; r++){
-        if(cellLayout[r][c]){
-          if(repIdx < r_max) rtLayout[repIdx][c] = cellLayout[r][c];
-          repIdx++;
-        }
-      }
-    }
-  }
-
-  const { row: rsr, col: rsc } = getStartOffset('rt_start_well', { rows: r_max, cols: c_max });
-  return shiftDataGrid(rtLayout, rsr, rsc, r_max, c_max);
-}
-
-function saveAndSyncCellToRT(){
-  const c = state.calc;
-  if(!c) return;
-
-  const { rows, cols } = c.dims;
-  if(!state.cellPlateLayout){
-    // Materialize current cell plate layout
-    const isCentered = state.cellStartWell === '0' || state.cellStartWell === '';
-    const startRow = isCentered && c.cellFmt === 384 ? Math.max(0, Math.floor((rows - c.bioRep) / 2)) : 0;
-    const startCol = isCentered && c.cellFmt === 384 ? Math.max(0, Math.floor((cols - state.groups.length) / 2)) : 0;
-    const layout = Array.from({length: rows}, () => Array(cols).fill(''));
-    state.groups.forEach((g, gi) => {
-      for(let rep = 0; rep < c.bioRep; rep++){
-        const r = isCentered ? startRow + rep : rep;
-        const col = isCentered ? startCol + gi : gi;
-        if(r < rows && col < cols) layout[r][col] = g.name;
-      }
-    });
-    state.cellPlateLayout = isCentered ? layout : shiftDataGrid(layout, getStartOffset('cell_start_well', c.dims).row, getStartOffset('cell_start_well', c.dims).col, rows, cols);
-  }
-
-  state.plateUnsaved.cell = false;
-
-  // Cascade to RT plate
-  const rtDims = c.cellFmt === 384 ? { rows: 16, cols: 24 } : { rows: 8, cols: 12 };
-  state.rtPlateLayout = deriveRTFromCellPlate(state.cellPlateLayout, state.rtTransferMode, rtDims.rows, rtDims.cols);
-  state.plateUnsaved.rt = false;
-
-  renderCellPlate();
-  renderRTPlate();
-  showToast('Cell Plate layout saved and synchronized to RT Plate!', 'ok');
-}
-
-function saveAndSyncRTToQPCR(){
-  const c = state.calc;
-  if(!c) return;
-
-  const rtDims = c.cellFmt === 384 ? { rows: 16, cols: 24 } : { rows: 8, cols: 12 };
-  if(!state.rtPlateLayout){
-    state.rtPlateLayout = generateDefaultRTLayout(c, rtDims.rows, rtDims.cols);
-  }
-
-  state.plateUnsaved.rt = false;
-
-  // Clear custom qPCR layouts so they fresh regenerate aligned with new RT positions
-  state.qpcrCustomLayouts = {};
-  state.qpcrCustomLayout = null;
-  state.plateUnsaved.qpcr = false;
-
-  calculate();
-  renderRTPlate();
-  renderQPCRPlate();
-  showToast('RT Plate layout saved and synchronized to qPCR Plates!', 'ok');
-}
-
-function lockFinalQPCRLayout(){
-  const curIdx = state.activeQpcrPlateIndex;
-  const c = state.calc;
-  if(!c || !c.qpcrPlates || !c.qpcrPlates.length) return;
-
-  const plateIdx = parseInt(curIdx) || 0;
-  const curPlate = c.qpcrPlates[plateIdx] || c.qpcrPlates[0];
-
-  if(!state.qpcrCustomLayouts) state.qpcrCustomLayouts = {};
-  if(!state.qpcrCustomLayouts[plateIdx]){
-    state.qpcrCustomLayouts[plateIdx] = {
-      sampleData: curPlate.sampleData.map(r => [...r]),
-      primerData: curPlate.primerData.map(r => [...r])
-    };
-  }
-
-  state.plateUnsaved.qpcr = false;
-  renderQPCRPlate();
-  showToast('Final qPCR layout locked! Export files (QuantStudio / qPCR-Analysis) synchronized.', 'ok');
 }
 
 // ==================== INTERACTIVE PLATE SELECTION & DRAG ====================
 let _plateSelectedWells = { cell: new Set(), rt: new Set(), qpcr: new Set() };
 let _activePlateId = null;
 const _stagedSelectedWells = {};
+function clearAllPlateSelections(){
+  _activePlateId = null;
+  Object.keys(_plateSelectedWells).forEach(clearPlateSelection);
+  Object.keys(_stagedSelectedWells).forEach(clearStagedSelection);
+}
+
+let _plateTooltipEl = null;
+function ensurePlateTooltip(){
+  if(!_plateTooltipEl){
+    _plateTooltipEl = document.createElement('div');
+    _plateTooltipEl.className = 'plate-tooltip';
+    document.body.appendChild(_plateTooltipEl);
+  }
+  return _plateTooltipEl;
+}
+function hidePlateTooltip(){
+  if(_plateTooltipEl) _plateTooltipEl.classList.remove('visible');
+}
+function showPlateTooltip(wellEl){
+  const text = wellEl?.dataset?.tip;
+  if(!text) return hidePlateTooltip();
+  const tip = ensurePlateTooltip();
+  tip.textContent = text;
+  tip.classList.add('visible');
+  const rect = wellEl.getBoundingClientRect();
+  const tipRect = tip.getBoundingClientRect();
+  const margin = 8;
+  let left = rect.left + rect.width / 2 - tipRect.width / 2;
+  left = Math.max(margin, Math.min(window.innerWidth - tipRect.width - margin, left));
+  let top = rect.bottom + 6;
+  if(top + tipRect.height + margin > window.innerHeight){
+    top = Math.max(margin, rect.top - tipRect.height - 6);
+  }
+  tip.style.left = `${Math.round(left)}px`;
+  tip.style.top = `${Math.round(top)}px`;
+}
+
+if(typeof document !== 'undefined') document.addEventListener('keydown', event => {
+  if((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z'){
+    const tag = event.target?.tagName;
+    if(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || event.target?.isContentEditable) return;
+    if(state.plateEdit?.dirty && state.plateEdit?.history?.length){
+      event.preventDefault();
+      undoPlateDraft(state.plateEdit.plateId);
+    }
+  }
+});
 
 function clearStagedSelection(plateId){
   delete _stagedSelectedWells[plateId];
@@ -4604,29 +5003,8 @@ function clearPlateSelection(plateType){
     _plateSelectedWells[plateType].clear();
   }
   document.querySelectorAll(`.plate-grid[data-plate="${plateType}"] .well.selected`).forEach(el => el.classList.remove('selected'));
-  const dBtn = document.getElementById(`btn_deselect_${plateType}`) || document.getElementById('btn_deselect_qpcr');
-  if(dBtn) dBtn.style.display = 'none';
-}
-
-function resetPlateLayout(plateType){
-  if(plateType === 'cell'){
-    state.cellPlateLayout = null;
-    clearPlateSelection('cell');
-    renderCellPlate();
-  } else if(plateType === 'rt'){
-    state.rtPlateLayout = null;
-    clearPlateSelection('rt');
-    renderRTPlate();
-  } else if(plateType === 'qpcr' || plateType.startsWith('qpcr')){
-    const curIdx = state.activeQpcrPlateIndex;
-    if(state.qpcrCustomLayouts){
-      delete state.qpcrCustomLayouts[curIdx];
-    }
-    state.qpcrCustomLayout = null;
-    clearPlateSelection('qpcr');
-    clearPlateSelection(`qpcr_${curIdx}`);
-    renderQPCRPlate();
-  }
+  const deleteButton = document.getElementById(`btn_delete_${plateType}`);
+  if(deleteButton) deleteButton.disabled = true;
 }
 
 function buildPlateGrid(dims, wells, small=false, plateType='cell', stagingHTML=''){
@@ -4648,7 +5026,7 @@ function buildPlateGrid(dims, wells, small=false, plateType='cell', stagingHTML=
       if(w){
         const style = w.color ? `background-color:${w.color};` : 'background-color:#999;';
         const cls = 'well' + (small?' sm':'') + (hasContent ? ' has-content' : '') + selCls;
-        html += `<div class="${cls}" data-r="${r}" data-c="${c}" data-plate="${plateType}" style="${style}" title="${escHtml(w.title || w.label || '')}">${escHtml(w.label || '')}</div>`;
+        html += `<div class="${cls}" data-r="${r}" data-c="${c}" data-plate="${plateType}" style="${style}" data-tip="${escHtml(w.title || w.label || '')}">${escHtml(w.label || '')}</div>`;
       } else {
         html += `<div class="well${small?' sm':''}${selCls}" data-r="${r}" data-c="${c}" data-plate="${plateType}" style="background-color:var(--c-empty);color:#ccc;">·</div>`;
       }
@@ -4658,13 +5036,33 @@ function buildPlateGrid(dims, wells, small=false, plateType='cell', stagingHTML=
   return html;
 }
 
+function attachPlateTooltipEvents(container, plateType){
+  const root = container.querySelector(`.plate-interactive-wrap[data-plate="${plateType}"]`);
+  if(!root) return;
+  root.onmouseover = event => {
+    const well = event.target.closest('.well[data-tip]');
+    if(well) showPlateTooltip(well);
+  };
+  root.onmouseout = event => {
+    const well = event.target.closest('.well[data-tip]');
+    if(well && (!event.relatedTarget || !well.contains(event.relatedTarget))) hidePlateTooltip();
+  };
+  root.addEventListener('scroll', hidePlateTooltip, true);
+}
+
 function attachPlateInteractiveEvents(container, plateType, onMoveCommit, options={}){
   const gridEl = container.querySelector(`.plate-grid[data-plate="${plateType}"]`);
   if(!gridEl) return;
   const stagingPanel = container.querySelector(`[data-staging-plate="${plateType}"]`);
   gridEl.tabIndex = 0;
   gridEl.onkeydown = event => {
-    if(event.target !== gridEl || !['Delete','Backspace'].includes(event.key)) return;
+    if(event.target !== gridEl) return;
+    if((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z'){
+      event.preventDefault();
+      undoPlateDraft(plateType);
+      return;
+    }
+    if(!['Delete','Backspace'].includes(event.key)) return;
     event.preventDefault();
     deleteSelectedPlateWells(plateType);
   };
@@ -4905,89 +5303,46 @@ function makePrimerLegend(){
   return `<div class="legend">${items.join('')}</div>`;
 }
 
-// ==================== PLATE VISUALIZATIONS ====================
-function switchQpcrPlate(plateKey){
-  state.activeQpcrPlateIndex = plateKey;
-  renderQPCRPlate();
-}
-
-function switchQpcrView(view, btn){
-  document.querySelectorAll('#plate_qpcr .tab-btn').forEach(b => {
-    if(b.textContent.includes('View')) b.classList.remove('active');
-  });
-  btn.classList.add('active');
-  const sv = document.getElementById('qpcr_view_sample');
-  const pv = document.getElementById('qpcr_view_primer');
-  if(sv) sv.style.display = view === 'sample' ? '' : 'none';
-  if(pv) pv.style.display = view === 'primer' ? '' : 'none';
-}
-
-// ==================== CSV & PDF EXPORT ====================
-function shiftDataGrid(data, sr, sc, rows, cols){
-  if(!sr && !sc) return data;
-  const out = Array.from({length:rows},()=>Array(cols).fill(''));
-  data.forEach((row,r)=>row.forEach((cell,c_)=>{
-    if(!cell) return;
-    const dr = r + sr, dc = c_ + sc;
-    if(dr < rows && dc < cols) out[dr][dc] = cell;
-  }));
-  return out;
-}
-
-function getActiveQPCRData(c, qr, qc, plateIdx = 0){
-  if(state.qpcrCustomLayouts && state.qpcrCustomLayouts[plateIdx]){
-    return state.qpcrCustomLayouts[plateIdx];
-  }
-  if(c && c.qpcrPlates && c.qpcrPlates[plateIdx]){
-    return {
-      sampleData: c.qpcrPlates[plateIdx].sampleData,
-      primerData: c.qpcrPlates[plateIdx].primerData
-    };
-  }
-  return {
-    sampleData: Array.from({length: qr}, () => Array(qc).fill('')),
-    primerData: Array.from({length: qr}, () => Array(qc).fill(''))
-  };
-}
-
 function printPDF(){
   if(!requireValidPlan()) return;
-  if(!state.calc){ showToast('Please click "Design Experiment" first to generate plate layouts', 'warn'); return; }
   const filename = `${new Date().toISOString().slice(0,10)}_Cell_to_CT_Design.pdf`;
-  const el = document.querySelector('.right-panel');
+  const sourceEl = document.querySelector('#output_main .card');
+  const printHost = document.createElement('div');
+  printHost.style.cssText = 'width:1040px;background:#fff;padding:12px;color:#152433';
+  const clone = sourceEl.cloneNode(true);
+  clone.querySelectorAll('.plate-toolbar button').forEach(node => node.remove());
+  clone.querySelectorAll('.plate-staging-panel:not(.is-empty),.plate-staging-groups').forEach(node => {
+    node.style.maxWidth = '100%'; node.style.maxHeight = 'none'; node.style.overflow = 'visible'; node.style.flexWrap = 'wrap';
+  });
+  clone.querySelectorAll('.plate-interactive-wrap').forEach(node => { node.style.overflow = 'visible'; node.style.display = 'block'; });
+  clone.querySelectorAll('.plate-wrap').forEach(node => { node.style.maxHeight = 'none'; node.style.overflow = 'visible'; });
+  clone.querySelectorAll('.prepn-input').forEach(inp => {
+    const span = document.createElement('span');
+    span.textContent = inp.value;
+    span.style.fontWeight = '700';
+    inp.replaceWith(span);
+  });
+  printHost.appendChild(clone);
   const opt = {
     margin: [8,8,8,8],
     filename,
     image: { type:'jpeg', quality:0.97 },
-    html2canvas: { scale:2, useCORS:true, logging:false, scrollY:0 },
-    jsPDF: { unit:'mm', format:'a4', orientation:'portrait' }
+    html2canvas: { scale:2, useCORS:true, logging:false, scrollY:0, windowWidth:1080 },
+    jsPDF: { unit:'mm', format:'a4', orientation:'landscape' },
+    pagebreak: { mode: ['avoid-all', 'css'] }
   };
   const btn = document.querySelector('[onclick="printPDF()"]');
   if(btn){ btn.disabled = true; btn.textContent = 'Generating…'; }
 
-  html2pdf().set(opt).from(el).save().then(()=>{
+  const cleanup = () => {
     if(btn){ btn.disabled = false; btn.textContent = 'Export PDF'; }
-  }).catch(err=>{
+  };
+
+  html2pdf().set(opt).from(printHost).save().then(cleanup).catch(err=>{
     console.error('PDF error:', err);
+    cleanup();
     window.print();
-    if(btn){ btn.disabled = false; btn.textContent = 'Export PDF'; }
   });
-}
-
-function initUploadZone(){
-  const z = document.getElementById('upload_zone');
-  if(!z) return;
-  z.addEventListener('dragover', e => { e.preventDefault(); z.classList.add('drag-over'); });
-  z.addEventListener('dragleave', () => z.classList.remove('drag-over'));
-  z.addEventListener('drop', e => {
-    e.preventDefault();
-    z.classList.remove('drag-over');
-    if(e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
-  });
-}
-
-function handleCellCSV(e){
-  if(e.target.files.length) handleFile(e.target.files[0]);
 }
 
 // Built-in plate layout template (384-well, cols 10-17, rows D-K)
@@ -5020,10 +5375,9 @@ F,,,,,,,,,,,,
 G,,,,,,,,,,,,
 H,,,,,,,,,,,,`;
 
-function parseComprehensivePlatemapCSV(text){
+function parseCellGridCSV(text){
   if(!text || !text.trim()) return null;
-  const rawLines = text.split(/[\r\n]+/);
-
+  const rawLines = text.trim().split(/[\r\n]+/);
   const parseRow = l => {
     const cells = []; let cur = '', inQ = false;
     for(const ch of l + ','){
@@ -5033,320 +5387,79 @@ function parseComprehensivePlatemapCSV(text){
     }
     return cells;
   };
-
   const parsedLines = rawLines.map(parseRow);
-  const sections = {};
-  let currentSec = null;
-  let currentRows = [];
-
-  function commitSection(){
-    if(currentSec && currentRows.length > 0){
-      const grid = [];
-      currentRows.forEach(r => {
-        if(r.length > 0 && /^[A-Pa-p]$/.test((r[0]||'').trim())){
-          grid.push(r.slice(1));
-        }
-      });
-      if(grid.length > 0){
-        sections[currentSec] = grid;
-      }
-    }
-    currentSec = null;
-    currentRows = [];
+  // Reject labeled multi-stage CSVs here (handled by LayoutPlanner.parsePlateMapCSV)
+  if(parsedLines.some(r => /^(Cell Plate|RT Plate|Sample|Primer|qPCR-Sample|qPCR-Primer|\[Sample Setup\]|Well Position)/i.test((r[0] || '').trim()))){
+    return null;
   }
-
-  for(let i = 0; i < parsedLines.length; i++){
-    const row = parsedLines[i];
-    if(!row || !row.length) continue;
-    const firstCell = (row[0] || '').trim();
-
-    let tag = null;
-    if(/cell\s*plate|^[0-9]*cell/i.test(firstCell)){
-      tag = 'cell';
-    } else if(/rt\s*plate|^[0-9]*rt|next[-_]rt/i.test(firstCell)){
-      tag = 'rt';
-    } else if(/qpcr[-_ ]*sample|^[0-9]*qpcr[-_ ]*sample|^siRNA$/i.test(firstCell)){
-      tag = 'qpcrSample';
-    } else if(/qpcr[-_ ]*primer|^[0-9]*qpcr[-_ ]*primer|^Primer$/i.test(firstCell)){
-      tag = 'qpcrPrimer';
+  const grid = [];
+  parsedLines.forEach(r => {
+    if(r && r.length > 0 && /^[A-Pa-p]$/.test((r[0] || '').trim())){
+      grid.push(r.slice(1));
     }
-
-    if(tag){
-      commitSection();
-      currentSec = tag;
-    } else if(currentSec){
-      currentRows.push(row);
-    } else {
-      if(/^[A-Pa-p]$/.test(firstCell)){
-        currentRows.push(row);
-      }
-    }
-  }
-  commitSection();
-
-  // If no labeled sections were found, check if it's a standalone plate grid
-  if(!sections.cell && !sections.rt && !sections.qpcrSample && !sections.qpcrPrimer){
-    const grid = [];
-    parsedLines.forEach(r => {
-      if(r && r.length > 0 && /^[A-Pa-p]$/.test((r[0]||'').trim())){
-        grid.push(r.slice(1));
-      }
-    });
-    if(grid.length > 0){
-      sections.cell = grid;
-    }
-  }
-
-  return (Object.keys(sections).length > 0) ? sections : null;
+  });
+  return grid.length > 0 ? grid : null;
 }
 
-function applyComprehensivePlatemap(sections, label){
-  if(sections?.rt || sections?.qpcrSample || sections?.qpcrPrimer){
-    showToast('Existing RT/qPCR imports require explicit biological source mapping. No layouts were changed. Import a Cell source map or a version 3 planner configuration.','warn');
-    return;
-  }
-  if(!sections){
-    showToast('Could not detect plate grid from CSV. Please check file format.', 'err');
-    return;
-  }
+function applyCellGridLayout(cellGrid, label){
+  const nRows = cellGrid.length;
+  const nCols = Math.max(...cellGrid.map(r => r.length));
+  const detectedFmt = (nRows > 8 || nCols > 12) ? 384 : 96;
 
-  const zone = document.getElementById('upload_zone');
-  const statusEl = document.getElementById('upload_status');
-  const clearBtn = document.getElementById('upload_clear_btn');
-
-  // Case 1: Full qPCR layout provided (qpcrSample + qpcrPrimer)
-  if(sections.qpcrSample && sections.qpcrPrimer){
-    const qSampleGrid = sections.qpcrSample;
-    const qPrimerGrid = sections.qpcrPrimer;
-
-    const nRows = qSampleGrid.length;
-    const nCols = Math.max(...qSampleGrid.map(r => r.length));
-    const detectedFmt = (nRows > 8 || nCols > 12) ? 384 : 96;
-
-    const seenSamples = new Set(), sampleNames = [];
-    qSampleGrid.forEach(row => row.forEach(cell => {
-      if(cell && cell.trim()){
-        const raw = cell.trim();
-        const clean = raw.replace(/[-_]\d+$/, '').trim();
-        if(clean && !seenSamples.has(clean)){
-          seenSamples.add(clean);
-          sampleNames.push(clean);
-        }
-      }
-    }));
-
-    const seenPrimers = new Set(), primerNames = [];
-    qPrimerGrid.forEach(row => row.forEach(cell => {
-      if(cell && cell.trim()){
-        const p = cell.trim();
-        if(!seenPrimers.has(p.toLowerCase())){
-          seenPrimers.add(p.toLowerCase());
-          primerNames.push(p);
-        }
-      }
-    }));
-
-    const detectedRef = [];
-    const detectedTargets = [];
-    primerNames.forEach(p => {
-      if(/(rplp0|gapdh|actb|b2m|hprt1|18s|hk[-_]?\d*)/i.test(p)){
-        detectedRef.push(p);
-      } else {
-        detectedTargets.push(p);
-      }
-    });
-
-    state.refGenes = detectedRef.length ? detectedRef : ['RPLP0'];
-    const refInput = document.getElementById('ref_gene_input');
-    if(refInput) refInput.value = state.refGenes.join(', ');
-
-    if(detectedTargets.length){
-      state.targets = detectedTargets.map((tName, idx) => ({
-        id: 'tgt_' + idx + '_' + Date.now(),
-        name: tName,
-        primers: [tName],
-        userEdited: false
-      }));
-      renderTargetsUI();
+  const seen = new Set(), names = [];
+  const counts = {};
+  cellGrid.forEach(row => row.forEach(cell => {
+    if(cell && cell.trim()){
+      const name = cell.trim();
+      counts[name] = (counts[name]||0) + 1;
+      if(!seen.has(name)){ seen.add(name); names.push(name); }
     }
+  }));
 
-    ['cell_format', 'rt_format', 'qpcr_format'].forEach(id => {
-      const el = document.getElementById(id);
-      if(el) el.value = detectedFmt;
-    });
-    state.cellFormat = detectedFmt;
-    state.qpcrFormat = detectedFmt;
-
-    state.cellPlateLayout = sections.cell || null;
-    state.rtPlateLayout = sections.rt || null;
-    state.qpcrCustomLayouts = { 0: { sampleData: qSampleGrid, primerData: qPrimerGrid } };
-    state.qpcrCustomLayout = state.qpcrCustomLayouts[0];
-
-    state.ntcSelections.clear();
-    sampleNames.forEach(name => {
-      if(isNTCName(name)) state.ntcSelections.add(name);
-    });
-    if(!state.ntcSelections.size && sampleNames.length) state.ntcSelections.add(sampleNames[0]);
-
-    const batchInput = document.getElementById('sample_batch_input');
-    if(batchInput){
-      batchInput.value = sampleNames.join(', ');
-      state.sampleInputText = sampleNames.join(', ');
-    }
-    renderNTCSelect(sampleNames);
-    rebuildNTCBoxes(sampleNames, true);
-
-    if(zone) zone.classList.add('uploaded');
-    if(statusEl) statusEl.textContent = `${label} · Full Layout (Cell+RT+qPCR, ${detectedFmt}w)`;
-    if(clearBtn) clearBtn.style.display = 'inline';
-
-    calculate();
-    showToast(`Recognized full plate map (Cell + RT + qPCR ${detectedFmt}-well). Loaded and validated!`, 'ok');
+  if(!names.length){
+    showToast('Could not detect sample groups from CSV. Please check format.', 'err');
     return;
   }
 
-  // Case 2: RT Plate provided (NO qPCR) -> load RT, auto-generate qPCR!
-  if(sections.rt){
-    const rtGrid = sections.rt;
-    const nRows = rtGrid.length;
-    const nCols = Math.max(...rtGrid.map(r => r.length));
-    const detectedFmt = (nRows > 8 || nCols > 12) ? 384 : 96;
+  state.manualPlan = null; state.manualInputKey = null;
+  state.plateEdit = null;
+  state.cellPlateLayout = cellGrid;
 
-    const seen = new Set(), names = [];
-    const counts = {};
-    rtGrid.forEach(row => row.forEach(cell => {
-      if(cell && cell.trim()){
-        const name = cell.trim().replace(/[-_]\d+$/, '').trim();
-        counts[name] = (counts[name]||0) + 1;
-        if(!seen.has(name)){ seen.add(name); names.push(name); }
-      }
-    }));
-
-    if(!names.length){
-      showToast('Could not detect sample groups from RT Plate. Please check format.', 'err');
-      return;
-    }
-
-    state.cellPlateLayout = sections.cell || null;
-    state.rtPlateLayout = rtGrid;
-    state.qpcrCustomLayouts = {};
-    state.qpcrCustomLayout = null;
-
-    const maxReps = Math.max(...Object.values(counts));
-    const bioRepEl = document.getElementById('bio_rep');
-    if(bioRepEl && maxReps >= 1){
-      bioRepEl.value = maxReps;
-      state.bioRep = maxReps;
-    }
-
-    ['cell_format', 'rt_format', 'qpcr_format'].forEach(id => {
-      const el = document.getElementById(id);
-      if(el) el.value = detectedFmt;
-    });
-    state.cellFormat = detectedFmt;
-    state.qpcrFormat = detectedFmt;
-
-    state.ntcSelections.clear();
-    names.forEach(name => {
-      if(isNTCName(name)) state.ntcSelections.add(name);
-    });
-    if(!state.ntcSelections.size && names.length) state.ntcSelections.add(names[0]);
-
-    const batchInput = document.getElementById('sample_batch_input');
-    if(batchInput){
-      batchInput.value = names.join(', ');
-      state.sampleInputText = names.join(', ');
-    }
-    renderNTCSelect(names);
-    rebuildNTCBoxes(names, true);
-    rebuildTargetsFromSamples();
-
-    if(zone) zone.classList.add('uploaded');
-    if(statusEl) statusEl.textContent = `${label} · RT Plate (${detectedFmt}w, ${names.length} groups)`;
-    if(clearBtn) clearBtn.style.display = 'inline';
-
-    calculate();
-    showToast(`Recognized RT Plate (${names.length} sample groups). Downstream qPCR layouts generated!`, 'info');
-    return;
+  const maxReps = Math.max(...Object.values(counts));
+  const bioRepEl = document.getElementById('bio_rep');
+  if(bioRepEl && maxReps >= 1){
+    bioRepEl.value = maxReps;
+    state.bioRep = maxReps;
   }
 
-  // Case 3: Cell plate only (or single plate grid) -> auto-generate RT & qPCR!
-  if(sections.cell){
-    const cellGrid = sections.cell;
-    const nRows = cellGrid.length;
-    const nCols = Math.max(...cellGrid.map(r => r.length));
-    const detectedFmt = (nRows > 8 || nCols > 12) ? 384 : 96;
+  document.getElementById('cell_format').value = detectedFmt;
+  state.cellFormat = detectedFmt;
 
-    const seen = new Set(), names = [];
-    const counts = {};
-    cellGrid.forEach(row => row.forEach(cell => {
-      if(cell && cell.trim()){
-        const name = cell.trim();
-        counts[name] = (counts[name]||0) + 1;
-        if(!seen.has(name)){ seen.add(name); names.push(name); }
-      }
-    }));
+  state.ntcSelections.clear();
+  state.ntcUserDeselected = new Set();
+  names.forEach(name => {
+    if(isNTCName(name)) state.ntcSelections.add(name);
+  });
+  if(!state.ntcSelections.size) showToast('No siNTC group was recognized. Select the biological control explicitly; the first sample will not be assigned as a control automatically.','warn');
 
-    if(!names.length){
-      showToast('Could not detect sample groups from CSV. Please check format.', 'err');
-      return;
-    }
-
-    state.manualPlan = null; state.manualInputKey = null;
-    state.cellPlateLayout = cellGrid;
-    state.rtPlateLayout = null;
-    state.qpcrCustomLayouts = {};
-    state.qpcrCustomLayout = null;
-
-    const maxReps = Math.max(...Object.values(counts));
-    const bioRepEl = document.getElementById('bio_rep');
-    if(bioRepEl && maxReps >= 1){
-      bioRepEl.value = maxReps;
-      state.bioRep = maxReps;
-    }
-
-    document.getElementById('cell_format').value = detectedFmt;
-    state.cellFormat = detectedFmt;
-
-    state.ntcSelections.clear();
-    names.forEach(name => {
-      if(isNTCName(name)) state.ntcSelections.add(name);
-    });
-    if(!state.ntcSelections.size) showToast('No siNTC group was recognized. Select the biological control explicitly; the first sample will not be assigned as a control automatically.','warn');
-
-    const batchInput = document.getElementById('sample_batch_input');
-    if(batchInput){
-      batchInput.value = names.join(', ');
-      state.sampleInputText = names.join(', ');
-    }
-    renderNTCSelect(names);
-    rebuildNTCBoxes(names, true);
-    rebuildTargetsFromSamples();
-
-    if(zone) zone.classList.add('uploaded');
-    if(statusEl) statusEl.textContent = `${label} · Cell Plate (${detectedFmt}w, ${names.length} groups)`;
-    if(clearBtn) clearBtn.style.display = 'inline';
-
-    calculate();
-    showToast(`Recognized Cell Plate (${names.length} sample groups). RT and qPCR layouts generated!`, 'info');
-    return;
+  const batchInput = document.getElementById('sample_batch_input');
+  if(batchInput){
+    batchInput.value = names.join(', ');
+    state.sampleInputText = names.join(', ');
   }
+  renderNTCSelect(names);
+  rebuildNTCBoxes(names, true);
+  rebuildTargetsFromSamples();
 
-  showToast('Could not detect valid plate layout from CSV.', 'err');
-}
+  const zone = document.getElementById('platemap_upload_zone');
+  const statusEl = document.getElementById('platemap_upload_status');
+  const clearBtn = document.getElementById('platemap_clear');
+  if(zone) zone.classList.add('uploaded');
+  if(statusEl) statusEl.textContent = `${label} · Cell Plate (${detectedFmt}w, ${names.length} groups)`;
+  if(clearBtn) clearBtn.style.display = '';
 
-function handleFile(file){
-  const reader = new FileReader();
-  reader.onload = ev => {
-    const text = ev.target.result;
-    const sections = parseComprehensivePlatemapCSV(text);
-    if(sections){
-      applyComprehensivePlatemap(sections, file.name);
-    } else {
-      showToast('CSV parsing failed. Please verify plate grid or headers.', 'err');
-    }
-  };
-  reader.readAsText(file);
+  calculate();
+  showToast(`Recognized Cell Plate (${names.length} sample groups). RT and qPCR layouts generated!`, 'info');
 }
 
 function applyCompletePlateMap(text, label){
@@ -5357,6 +5470,7 @@ function applyCompletePlateMap(text, label){
   const filePlateId = label.match(/_(qpcr_[1-9][0-9]*)\.csv$/i)?.[1];
   const plateId = expected.qpcrPlates.some(target => target.id === filePlateId) ? filePlateId : 'qpcr_1';
   const imported = LayoutPlanner.importPlateMap(expected,text,plateId);
+  state.cellPlateLayout = null;
   state.manualPlan = imported;
   state.manualInputKey = inputKey;
   state.plateEdit = null;
@@ -5376,6 +5490,11 @@ async function handleCompletePlateMapFile(file){
   try {
     const text = await file.text();
     if(inputKey !== JSON.stringify(plannedInputs())) throw new Error('Settings changed while reading the file. Upload the PlateMap again.');
+    const standaloneCellGrid = parseCellGridCSV(text);
+    if(standaloneCellGrid){
+      applyCellGridLayout(standaloneCellGrid, file.name);
+      return;
+    }
     try {
       applyCompletePlateMap(text,file.name);
     } catch(importError){
@@ -5394,13 +5513,12 @@ async function handleCompletePlateMapFile(file){
         const names = inferred.groups.map(group => group.name);
         state.ntcBoxes = inferred.boxes;
         state.ntcSelections = new Set(inferred.boxes.map(box => box.ntcName));
+        state.ntcUserDeselected = new Set();
         state.sampleInputText = names.join(', ');
         state.refGenes = inferred.references;
         state.targets = inferred.assays.filter(assay => !assay.isRef).map((assay,index) => ({id:`platemap_target_${index}`,name:assay.name,primers:[assay.name],userEdited:true}));
         state.sampleTargetOverrides = Object.fromEntries(inferred.groups.filter(group => !group.isNTC).map(group => [group.name,group.targets]));
         state.cellPlateLayout = null;
-        state.rtPlateLayout = null;
-        state.qpcrCustomLayouts = {};
         state.plateLocks = {};
         state.plateEdit = null;
         const values = {cell_format:inferredInputs.cellFormat,rt_format:inferredInputs.rtFormat,qpcr_format:inferredInputs.qpcrFormat,bio_rep:inferred.bioRep,tech_rep:inferred.techRep,
@@ -5431,9 +5549,10 @@ async function handleCompletePlateMapFile(file){
 
 function clearImportedPlateMap(){
   if(state.plateEdit?.dirty){ showToast('Apply or Reset the current plate draft first.','warn'); return; }
+  state.cellPlateLayout = null;
   clearPlannerEdits();
   document.getElementById('platemap_upload_zone').classList.remove('uploaded');
-  document.getElementById('platemap_upload_status').textContent = 'Click or drag CSV here';
+  document.getElementById('platemap_upload_status').textContent = 'Click or drag CSV here (Cell / PlateMap / QS)';
   document.getElementById('platemap_clear').style.display = 'none';
 }
 
@@ -5452,24 +5571,6 @@ completePlateMapZone.ondrop = event => {
   handleCompletePlateMapFile(event.dataTransfer.files?.[0]);
 };
 
-function clearCellCSV(){
-  state.manualPlan = null; state.manualInputKey = null;
-  state.cellPlateLayout = null;
-  state.rtPlateLayout = null;
-  state.qpcrCustomLayouts = {};
-  state.qpcrCustomLayout = null;
-  const zone = document.getElementById('upload_zone');
-  if(zone) zone.classList.remove('uploaded');
-  const statusEl = document.getElementById('upload_status');
-  if(statusEl) statusEl.textContent = 'Click or drag CSV here';
-  const clearBtn = document.getElementById('upload_clear_btn');
-  if(clearBtn) clearBtn.style.display = 'none';
-  const fileInp = document.getElementById('cell_csv_input');
-  if(fileInp) fileInp.value = '';
-  calculate();
-  showToast('Cleared uploaded plate file. Restored default algorithmic layout.', 'info');
-}
-
 function downloadCellTemplate(){
   const fmt = vi('cell_format') || 384;
   const is384 = fmt === 384;
@@ -5484,19 +5585,33 @@ function loadCellTemplate(){
   const fmt = vi('cell_format') || 384;
   const is384 = fmt === 384;
   const csvContent = is384 ? BUILTIN_TEMPLATE_384_CSV : BUILTIN_TEMPLATE_96_CSV;
-  const sections = parseComprehensivePlatemapCSV(csvContent);
-  if(sections){
-    applyComprehensivePlatemap(sections, `Built-in Template (${fmt}-well)`);
+  const grid = parseCellGridCSV(csvContent);
+  if(grid){
+    applyCellGridLayout(grid, `Built-in Template (${fmt}-well)`);
   } else {
     showToast('Failed to parse built-in template.', 'err');
   }
 }
 
-// ==================== CONFIGURATION IMPORT / EXPORT ====================
 // ==================== INIT ====================
-window.addEventListener('DOMContentLoaded', () => {
-  const reactionSettings = document.getElementById('card3');
-  reactionSettings.parentNode.insertBefore(document.getElementById('card4'),reactionSettings);
+function showRecovery(reason){
+  const recovering = reason !== null;
+  document.getElementById('restore_error').hidden = !recovering;
+  document.getElementById('restore_reason').textContent = reason || '';
+  document.querySelector('.layout').style.display = recovering ? 'none' : '';
+  const label = document.getElementById('config_export_label');
+  label.textContent = recovering ? 'Export Current Settings' : '💾 Export Config';
+  label.parentElement.title = recovering ? 'These settings are not the saved design.' : 'Export full experiment configuration snapshot as JSON file';
+  document.getElementById('download_raw_snapshot').hidden = !document.getElementById('saved_design_snapshot')?.textContent.trim();
+}
+function downloadRawSnapshot(){
+  const raw = document.getElementById('saved_design_snapshot').textContent;
+  downloadText('Cells_to_CT_Original_Snapshot.txt',raw,'text/plain;charset=utf-8');
+}
+function startNewDesign(){
+  showRecovery(null);
+  document.getElementById('ready_notice').hidden = false;
+  document.getElementById('settings_only_notice').style.display = 'none';
   const batchInput = document.getElementById('sample_batch_input');
   if(batchInput){
     batchInput.value = state.sampleInputText;
@@ -5504,9 +5619,28 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   onLysisKitChange();
   onRTKitChange();
-  updateRtTransferOptions();
-  initUploadZone();
   calculate();
+}
+window.addEventListener('DOMContentLoaded', () => {
+  const reactionSettings = document.getElementById('card3');
+  reactionSettings.parentNode.insertBefore(document.getElementById('card4'),reactionSettings);
+  const snapshot = document.getElementById('saved_design_snapshot');
+  const saved = document.documentElement.hasAttribute('data-saved-design') ||
+    [...document.body.childNodes].some(node => node.nodeType === Node.COMMENT_NODE && /^saved-design-snapshot:(start|end)$/.test(node.data.trim()));
+  if(!snapshot && !saved){
+    startNewDesign();
+    return;
+  }
+  if(!snapshot?.textContent.trim()){
+    showRecovery('The embedded design data is missing or empty. Reopen the original file if available.');
+    return;
+  }
+  try {
+    restoreConfiguration(snapshot.textContent);
+  } catch(error){
+    console.error('Saved design snapshot restore failed:', error);
+    showRecovery(error.message);
+  }
 });
 
 </script>
